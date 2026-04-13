@@ -4,7 +4,7 @@ In order to simulate a realistic workload trace, we provide scripts to generate 
 
 ### Generate Trace
 
-This script uses ServeGen to generate a request trace based on real-world data. From the generated dataset, it produces a 24-hour trace simulating realistic user behavior. The trace is divided into 60-second windows (each representing one hour of real time) with varying arrival rates, modeled as piecewise constant Poisson processes, to mimic fluctuating demand throughout the day. To generate the trace, customize 'generate-trace.py' and run:
+This script uses ServeGen to generate a request trace based on real-world data. From the generated dataset, it produces a 24-hour trace simulating realistic user behavior. The trace is divided into 60-second windows (each representing one hour of real time) with varying arrival rates, modeled as piecewise constant Poisson processes, to mimic fluctuating demand throughout the day. To generate the trace, customize `generate-trace.py` and run:
 
 ```bash
 python3 generate-trace.py
@@ -34,7 +34,7 @@ git clone https://github.com/alibaba/ServeGen.git
 in servegen/clientpool.py, modify the following line to point to the correct data directory:
 
 ```python
-    data_dir = os.path.join("deps/ServeGen/data", category.value, model)
+data_dir = os.path.join("deps/ServeGen/data", category.value, model)
 ```
 
 Then, proceed with the installation:
