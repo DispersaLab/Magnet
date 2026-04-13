@@ -14,11 +14,11 @@ This artifact provides guidelines to reproduce the experiment presented in Secti
 
 ## Dependencies
 
-- Azure LLM Inference Trace CSV (see [datasets/servegen-m-mid](../../../datasets/servegen-m-mid/README.md))
+- Azure LLM Inference Trace CSV (see [datasets/servegen-m-mid](../../../datasets/servegen/README.md))
 
 ## Workflow - Trace Generation
 
-First, generate the base Servegen trace. Go to [datasets/servegen-m-mid](../../../datasets/servegen-m-mid/README.md) and run:
+First, generate the base Servegen trace. Go to [datasets/servegen-m-mid](../../../datasets/servegen/README.md) and run:
 
 ```bash
 ./generate-trace.py --maximum-rate 100 --model m-mid --windows-output windows_summary.csv

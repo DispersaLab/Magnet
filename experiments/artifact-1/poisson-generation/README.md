@@ -14,11 +14,11 @@ This artifact provides guidelines to reproduce the experiment presented in Secti
 
 ## Dependencies
 
-- Servegen "m-mid" trace (see [datasets/servegen-m-mid](../../../datasets/servegen-m-mid/README.md))
+- Servegen "m-mid" trace (see [datasets/servegen](../../../datasets/servegen/README.md))
 
 ## Workflow - Trace Generation
 
-To generate the trace used in this experiments, go to [datasets/servegen-m-mid](../../../datasets/servegen-m-mid/README.md) and run the following command:
+To generate the trace used in this experiments, go to [datasets/servegen](../../../datasets/servegen/README.md) and run the following command:
 
 ```bash
 ./generate-trace.py --maximum-rate 100  --model m-mid --windows-output windows_summary.csv
