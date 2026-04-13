@@ -1,0 +1,14 @@
+image = "${SCRATCH}/ce-images/listener.sqsh" 
+
+mounts = [
+    "/capstor",
+    "/iopsstor"
+] 
+
+workdir = "${SCRATCH}/tutorials/usagi" 
+
+[annotations]
+
+[env]
+PATH="/usr/local/cargo/bin:${PATH}"
+RUST_LOG="DEBUG"

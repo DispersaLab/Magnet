@@ -1,0 +1,18 @@
+[package]
+name = "kv-cache-router"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+actix-web = "4.13.0"
+chrono = { version = "0.4.44", features = ["serde"] }
+serde = { version = "1.0.228", features = ["derive", ] }
+serde_json = "1.0.149"
+log = "0.4.29"
+env_logger = "0.11.10"
+rand = "0.10.0"
+rand_distr = "0.6.0"
+clap = { version = "4.6.0", features = ["derive"] }
+dashmap = "6.1.0"
+awc = "3.8.2"
+regex = "1.12.3"

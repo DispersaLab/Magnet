@@ -1,0 +1,20 @@
+[package]
+name = "vllm-router-proxy"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "vllm-router-proxy"
+path = "src/main.rs"
+
+[dependencies]
+actix-web = "4.13.0"
+awc        = "3.8.2"
+tokio      = { version = "1.50.0", features = ["full"] }
+serde_json = "1.0.149"
+md5        = "0.8.0"
+regex      = "1.12.3"
+clap       = { version = "4.6.0", features = ["derive"] }
+bytes      = "1.11.1"
+log        = "0.4.29"
+env_logger = "0.11.10"
