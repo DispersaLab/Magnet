@@ -137,24 +137,4 @@ python3 scripts/aggregate.py <root_dir> --output <output_prefix>
 | `root_dir` | *(required)* | Root directory containing `run_id/strategy/window_*.csv` |
 | `--output` | `comparison` | Prefix for all output files                              |
 
-**Example:**
-
-```bash
-python3 scripts/aggregate.py results/ --output plots/artifact1
-```
-
-### Outputs
-
-| File                                | Description                                                                    |
-| ----------------------------------- | ------------------------------------------------------------------------------ |
-| `<prefix>_ttft.pdf`                 | TTFT per window across strategies                                              |
-| `<prefix>_request_latency.pdf`      | End-to-end latency per window                                                  |
-| `<prefix>_inter_token_latency.pdf`  | ITL per window                                                                 |
-| `<prefix>_tpot.pdf`                 | Time per output token per window                                               |
-| `<prefix>_requests_per_second.pdf`  | Throughput in req/s per window                                                 |
-| `<prefix>_tokens_per_second.pdf`    | Throughput in tok/s per window                                                 |
-| `<prefix>_breakdown_window_<N>.pdf` | Queue vs inference latency breakdown per window (requires `_vllm_metrics.csv`) |
-| `<prefix>_breakdown_GLOBAL.pdf`     | Queue vs inference latency breakdown — global aggregate                        |
-| `<prefix>_window_<N>.tex`           | LaTeX table with TTFT and latency per strategy for window N                    |
-
 A per-window and global summary (mean ± std, weighted by successful requests) is also printed to stdout.

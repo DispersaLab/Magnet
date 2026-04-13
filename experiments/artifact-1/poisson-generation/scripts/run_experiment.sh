@@ -4,7 +4,7 @@
 SERVER_IP="127.0.0.1"
 SERVER_URL="http://${SERVER_IP}:8000/api"
 OUTPUT_DIR="results/poisson_generation/job"
-DATASET_PATH="../../../datasets/servegen-m-mid/windows_summary.csv"
+DATASET_PATH="../../../datasets/servegen/windows_summary.csv"
 GUIDELLM__MAX_CONCURRENCY="512"
 
 # Run the experiment
