@@ -1,4 +1,4 @@
-# Servegen m-mid Trace
+# Servegen Trace
 
 In order to simulate a realistic workload trace, we provide scripts to generate request traces based on real-world data.
 
