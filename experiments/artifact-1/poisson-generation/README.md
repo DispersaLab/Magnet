@@ -68,6 +68,7 @@ ENGINE="vllm-sync-batch"
 STORAGE_PATH="path/to/save/the/model"
 MODEL_NAME="Qwen/Qwen2.5-1.5B"
 TIMEOUT_VAL="0.500" # Change it to try different timeout values
+MAX_TOKENS="262144" # Change it to try different batch sizes
 ```
 
 and run the following command:
@@ -76,19 +77,22 @@ and run the following command:
 usagi \
     --model "Qwen/Qwen2.5-1.5B" \
     --host "0.0.0.0" \
-    --max-seqs 512 \
-    --max-timeout ${TIMEOUT_VAL} \
-    --max-tokens 262144 \
     --tensor-parallel-size 1 \
     --gpu-memory-utilization 0.90 \
     --dtype bfloat16 \
     --kv-cache-dtype fp8 \
     --enable-chunked-prefill \
-    --max-num-batched-tokens 262144 \
+    --max-num-batched-tokens ${MAX_TOKENS} \
     --metrics \
     --metrics-dir "${RES_DIR}/" \
-    --enable-prefix-caching &
+    --enable-prefix-caching \
+    --max-num-seqs 512 \
+    --max-seqs 512 \
+    --max-timeout ${TIMEOUT_VAL} \
+    --max-tokens ${MAX_TOKENS} &
 ```
+
+## Experiment
 
 On the node dedicated for executing the load generator, modify [scripts/run_benchmark.py](scripts/run_benchmark.py) with the relevant parameters (IP address of the server, dataset path, etc.) and run the following from the `poisson-generation/` directory:
 

@@ -5,6 +5,7 @@ SERVER_IP="127.0.0.1"
 SERVER_URL="http://${SERVER_IP}:8000/api"
 OUTPUT_DIR="results/poisson_generation/job"
 DATASET_PATH="../../../datasets/servegen-m-mid/windows_summary.csv"
+GUIDELLM__MAX_CONCURRENCY="512"
 
 # Run the experiment
 echo "Waiting for server to start..."
@@ -26,6 +27,8 @@ until curl -s ${SERVER_URL}/v1/health > /dev/null 2>&1; do
 done
 
 echo "Server is ready!"
+
+export GUIDELLM__MAX_CONCURRENCY="${GUIDELLM__MAX_CONCURRENCY}"
 
 python3 scripts/run_benchmark.py \
     --server "${SERVER_URL}" \
