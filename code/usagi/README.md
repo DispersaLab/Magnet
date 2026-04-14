@@ -20,7 +20,13 @@ usagi/                          # Main application source
 
 ## Installation
 
-**Requirements**: Python 3.12+
+Each experiment directory provides a `Dockerfile.cuda12` that builds a ready-to-use image with vLLM v0.12.0 and Usagi pre-installed. Use manual installation only for custom environments.
+
+### Requirements 
+- Python 3.12+
+- vLLM v0.12.0 (see [dependencies/vllm/README.md](../../dependencies/vllm/README.md))
+
+### Setup
 
 ```bash
 pip install -e .
