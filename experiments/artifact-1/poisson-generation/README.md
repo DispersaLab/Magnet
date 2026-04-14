@@ -5,7 +5,7 @@ This artifact provides guidelines to reproduce the experiment presented in Secti
 ## Software Requirements
 
 - Usagi (see [docker/Dockerfile.cuda12](docker/Dockerfile.cuda12) or [code/usagi/README.md](../../../code/usagi/README.md))
-- Guidellm v0.5.2 (see [docker/Dockerfile.guidellm](docker/Dockerfile.guidellm))
+- Guidellm v0.5.2 (see [dependencies/guidellm/README.md](../../../dependencies/guidellm/README.md))
 
 ## Hardware Requirements
 
