@@ -6,6 +6,8 @@ This artifact provides guidelines to reproduce the experiment presented in Secti
 
 - Usagi (see [docker/Dockerfile.cuda12](docker/Dockerfile.cuda12) or [code/usagi/README.md](../../../code/usagi/README.md))
 - Load Generator (see [code/load-generator/README.md](../../../code/load-generator/README.md))
+- vLLM Router (see [dependencies/vllm-router/README.md](../../../dependencies/vllm-router/README.md))
+- vLLM Router Proxy (see [code/vllm-router-proxy/README.md](../../../code/vllm-router-proxy/README.md))
 
 ## Hardware Requirements
 
