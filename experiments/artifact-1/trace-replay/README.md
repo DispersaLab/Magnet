@@ -14,7 +14,7 @@ This artifact provides guidelines to reproduce the experiment presented in Secti
 
 ## Dependencies
 
-- Azure LLM Inference Trace CSV (see [datasets/servegen-m-mid](../../../datasets/servegen/README.md))
+- Servegen "m-mid" trace (see [datasets/servegen-m-mid](../../../datasets/servegen/README.md))
 
 ## Workflow - Trace Generation
 
@@ -144,21 +144,5 @@ python3 scripts/comparison.py <root_dir> --output <output_prefix> --bucket <buck
 | `root_dir`   | *(required)* | Root directory containing `strategy/run/` subfolders |
 | `--output`   | `comparison` | Prefix for all output files                          |
 | `--bucket`   | `10s`        | Time bucket for timeline plots: `1s`, `10s`, `5m`    |
-
-**Example:**
-
-```bash
-python3 scripts/comparison.py results/ --output plots/artifact1 --bucket 10s
-```
-
-### Outputs
-
-| File                              | Description                                                              |
-| --------------------------------- | ------------------------------------------------------------------------ |
-| `<prefix>_throughput_combined.pdf` | Throughput bar charts: req/s and tok/s per strategy                     |
-| `<prefix>_latency_ttft_tpot.pdf`  | Bar charts: mean latency, TTFT, and TPOT per strategy                    |
-| `<prefix>_batch_aggregates.pdf`   | Avg batch duration, inter-batch idle, intra-batch imbalance              |
-| `<prefix>_batch_timeline.pdf`     | Timeline of batch metrics over time                                      |
-
 
 A global summary table (RPS, TTFT, latency, success ratio, GPU utilization, batch stats) is also printed to stdout.
