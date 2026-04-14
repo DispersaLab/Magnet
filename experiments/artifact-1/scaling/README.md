@@ -46,7 +46,6 @@ and run the following command:
 
 ```bash
 usagi \
-  --engine vllm-async \
   --model "Qwen/Qwen2.5-1.5B" \
   --host "0.0.0.0" \
   --tensor-parallel-size 1 \

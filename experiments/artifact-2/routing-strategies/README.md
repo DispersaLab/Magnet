@@ -40,6 +40,8 @@ This produces `trace_conversational.json`, which is the trace used in this exper
 On each of the 4 **server nodes**, define the following parameters:
 
 ```bash
+ENGINE="vllm-async"
+STORAGE_PATH="path/to/save/the/model"
 RESULTS_DIR="path/to/results"
 N=1  # Change to 2, 3, 4 for each server node
 ```
