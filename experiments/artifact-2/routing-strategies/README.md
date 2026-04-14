@@ -1,0 +1,191 @@
+# Routing Strategies
+
+This artifact provides guidelines to reproduce the experiment presented in Section II on routing strategies.
+
+## Software Requirements
+
+- Usagi (see [docker/Dockerfile.cuda12](docker/Dockerfile.cuda12) or [code/usagi/README.md](../../../code/usagi/README.md))
+- Load Generator (see [code/load-generator/README.md](../../../code/load-generator/README.md))
+
+## Hardware Requirements
+
+- Up to 7x Compute nodes (1x Load Generator, 4x Serving Instance, 1x Router, 1x Proxy)
+- At least 1x GPU on the Serving Instance (We used a GH200 for this experiment)
+
+## Dependencies
+
+- Servegen "m-mid" trace (see [datasets/servegen](../../../datasets/servegen/README.md))
+- ChatAlpaca Dataset (see [datasets/chatalpaca](../../../datasets/chatalpaca/README.md))
+
+## Workflow - Trace Generation
+
+First, generate the base Servegen trace. Go to [datasets/servegen](../../../datasets/servegen/README.md) and run:
+
+```bash
+./generate-trace.py --maximum-rate 300 --model m-mid --windows-output windows_summary.csv
+```
+
+Among the output files, identify the one named `workload.csv`. Then convert it to the replay trace format using [scripts/generate-conv-trace.py](scripts/generate-conv-trace.py):
+
+```bash
+python3 scripts/generate-conv-trace.py --csv-dataset workload.csv --chat-dataset chatalpaca-20k.json --time-range 10:03-10:09
+```
+
+This produces `trace_conversational.json`, which is the trace used in this experiment.
+
+## Workflow - Serverless
+
+On each of the 4 **server nodes**, define the following parameters:
+
+```bash
+RESULTS_DIR="path/to/results"
+N=1  # Change to 2, 3, 4 for each server node
+```
+
+and run:
+
+```bash
+usagi \
+  --model "openai/gpt-oss-20b" \
+  --host "0.0.0.0" \
+  --port 8000 \
+  --tensor-parallel-size 1 \
+  --gpu-memory-utilization 0.85 \
+  --dtype bfloat16 \
+  --kv-cache-dtype fp8 \
+  --enable-chunked-prefill \
+  --enable-prefix-caching \
+  --max-num-seqs 256 \
+  --metrics \
+  --metrics-dir "${RESULTS_DIR}/metrics_${N}/" &
+```
+
+On the **router node**, define the server addresses and run:
+
+```bash
+SERVER_IP_1="<ip-of-server-1>"
+SERVER_IP_2="<ip-of-server-2>"
+SERVER_IP_3="<ip-of-server-3>"
+SERVER_IP_4="<ip-of-server-4>"
+SERVER_PORT=8000
+```
+
+```bash
+kv-cache-router \
+  --server-addrs "http://${SERVER_IP_1}:${SERVER_PORT}/api" \
+  --server-addrs "http://${SERVER_IP_2}:${SERVER_PORT}/api" \
+  --server-addrs "http://${SERVER_IP_3}:${SERVER_PORT}/api" \
+  --server-addrs "http://${SERVER_IP_4}:${SERVER_PORT}/api" \
+  --num-servers 4 \
+  --chat-template "<\|start\|>user<\|message\|>(?s)(.*?)<\|end\|>" \
+  --routing-policy Serverless &
+```
+
+On the **client node**, set `SERVER_IP`, `TRACE_PATH`, and `RESULTS_DIR` in [scripts/run_experiment.sh](scripts/run_experiment.sh), then run from the `routing-strategies/` directory:
+
+```bash
+./scripts/run_experiment.sh
+```
+
+## Workflow - Always Miss
+
+The setup is identical to Serverless. The only difference is the routing policy on the router node: `--routing-policy AlwaysCacheMiss`.
+
+This is the baseline strategy — every request is treated as a cache cold start with no session affinity, so no KV-cache reuse occurs across turns or across requests from the same conversation.
+
+## Workflow - vLLM Router Consistent Hash
+
+On each of the 4 **server nodes**, use the same `usagi` flags as in the Serverless workflow, with two additional parameters:
+
+```bash
+usagi \
+  --model "openai/gpt-oss-20b" \
+  --host "0.0.0.0" \
+  --port 8000 \
+  --tensor-parallel-size 1 \
+  --gpu-memory-utilization 0.90 \
+  --dtype bfloat16 \
+  --kv-cache-dtype fp8 \
+  --enable-chunked-prefill \
+  --enable-prefix-caching \
+  --max-num-seqs 256 \
+  --metrics \
+  --metrics-dir "${RESULTS_DIR}/metrics_${N}/" &
+```
+
+On the **router node**:
+
+```bash
+ROUTER_PORT=8080
+```
+
+```bash
+vllm-router \
+  --host "0.0.0.0" \
+  --port ${ROUTER_PORT} \
+  --worker-urls \
+    "http://${SERVER_IP_1}:${SERVER_PORT}/api" \
+    "http://${SERVER_IP_2}:${SERVER_PORT}/api" \
+    "http://${SERVER_IP_3}:${SERVER_PORT}/api" \
+    "http://${SERVER_IP_4}:${SERVER_PORT}/api" \
+  --policy consistent_hash &
+```
+
+On the **proxy node**, run `vllm-router-proxy` to provide per-conversation session stickiness:
+
+```bash
+ROUTER_IP="<ip-of-router>"
+PROXY_PORT=8081
+```
+
+```bash
+vllm-router-proxy \
+  --listen "0.0.0.0:${PROXY_PORT}" \
+  --upstream "http://${ROUTER_IP}:${ROUTER_PORT}" \
+  --regex "<\|start\|>user<\|message\|>(?s)(.*?)<\|end\|>" &
+```
+
+On the **client node**, set `SERVER_IP` to the proxy address and `SERVER_PORT` to `8081` in [scripts/run_experiment.sh](scripts/run_experiment.sh), then run from the `routing-strategies/` directory:
+
+```bash
+./scripts/run_experiment.sh
+```
+
+## Aggregating Results and Generating Plots
+
+The script [scripts/comparison.py](scripts/comparison.py) reads results across strategies and runs, then produces publication-ready PDF plots and a summary table.
+
+### Expected Directory Structure
+
+Organize the results from all experiments into the following layout before running the script:
+
+```text
+results/
+├── serverless/
+│   └── run_01/
+│       ├── summary.csv          # from load-generator
+│       ├── requests.csv         # per-request metrics
+│       └── metrics_<N>/         # from Usagi --metrics (optional)
+├── always_miss/
+│   └── run_01/
+│       ├── summary.csv
+│       └── requests.csv
+└── vllm_router_consistent_hash/
+    └── run_01/
+        ├── summary.csv
+        └── requests.csv
+```
+
+To compare across multiple independent runs, add `run_02/`, `run_03/`, etc. under each strategy folder.
+
+### Running the Script
+
+```bash
+python3 comparison.py <root_dir> --output <output_prefix> --bucket <bucket>
+```
+
+| Argument   | Default      | Description                                           |
+| ---------- | ------------ | ----------------------------------------------------- |
+| `root_dir` | *(required)* | Root directory containing `strategy/run/` subfolders  |
+| `--output` | `comparison` | Prefix for all output files                           |
+| `--bucket` | `10s`        | Time bucket for timeline plots: `1s`, `10s`, `5m`     |
