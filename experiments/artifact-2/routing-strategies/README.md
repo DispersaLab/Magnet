@@ -54,7 +54,7 @@ usagi \
   --host "0.0.0.0" \
   --port 8000 \
   --tensor-parallel-size 1 \
-  --gpu-memory-utilization 0.85 \
+  --gpu-memory-utilization 0.90 \
   --dtype bfloat16 \
   --kv-cache-dtype fp8 \
   --enable-chunked-prefill \
