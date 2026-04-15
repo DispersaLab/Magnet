@@ -1,0 +1,13 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Rust build artifacts
+**/target/
+
+# Editor
+.idea/
+.vscode/
+*.swp
+*.swo
