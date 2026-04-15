@@ -108,7 +108,7 @@ def main():
     parser.add_argument("--model", type=str, default="m-mid", choices=["m-small", "m-mid", "m-large"], help="Model to use for the client pool.")
     parser.add_argument("--maximum-rate", type=float, default=100.0, help="Maximum request rate in req/s.")
     parser.add_argument("--windows-output", type=str, default="windows_summary.csv", help="Output file for the generated trace.")
-    parser.add_argument("--outlier-percentile", type=float, default=1.0, help="Percentile to filter outliers (default: 1%).")
+    parser.add_argument("--outlier-percentile", type=float, default=1.0, help="Percentile to filter outliers (default: 1%%).")
     args = parser.parse_args()
 
     # Load client data
@@ -126,9 +126,7 @@ def main():
     raw_requests = generate_workload(view, rate_fn, duration=86400, seed=0)
     print(f"Generated {len(raw_requests)} raw requests.\n")
     
-    # ---------------------------------------------------------
-    # NEW: Apply filter BEFORE saving workload.csv
-    # ---------------------------------------------------------
+    # Apply filter BEFORE saving workload.csv
     requests = filter_requests_by_length(raw_requests, outlier_percentile=args.outlier_percentile)
     print(f"Proceeding with {len(requests)} filtered requests.\n")
     
