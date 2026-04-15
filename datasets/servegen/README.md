@@ -10,10 +10,10 @@ Clone ServeGen if you haven't already:
 git clone https://github.com/alibaba/ServeGen.git
 ```
 
-in servegen/clientpool.py, modify the following line to point to the correct data directory:
+in ServeGen/clientpool.py, modify the following line to point to the correct data directory:
 
 ```python
-data_dir = os.path.join("deps/ServeGen/data", category.value, model)
+data_dir = os.path.join("ServeGen/data", category.value, model)
 ```
 
 Then, proceed with the installation:

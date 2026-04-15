@@ -4,7 +4,7 @@ RUN apt-get update && apt-get install -y git
 
 WORKDIR /workspace
 
-COPY utils/kv-cache-router/ ./kv-cache-router
+COPY . ./kv-cache-router
 
 WORKDIR /workspace/kv-cache-router
 

@@ -4,7 +4,7 @@ RUN apt-get update && apt-get install -y git
 
 WORKDIR /workspace
 
-COPY utils/scheduler/ ./scheduler/
+COPY . ./scheduler/
 
 WORKDIR /workspace/scheduler
 

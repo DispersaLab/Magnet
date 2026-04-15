@@ -15,7 +15,7 @@ This artifact provides guidelines to reproduce the comparison presented in Secti
 
 ## Dependencies
 
-- Mooncake ToolAgent trace (see [datasets/mooncake](../../../datasets/mooncake/README.md))
+- Mooncake Tool&Agent trace (see [datasets/mooncake](../../../datasets/mooncake/README.md))
 
 ## Workflow - Dataset Generation
 
