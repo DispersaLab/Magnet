@@ -1,0 +1,73 @@
+# Trace Replay - SLURM Workflow
+
+Instructions to reproduce the experiment on CSCS Clariden.Alps.
+
+## Prepare the Experiment
+
+The repository must be cloned under `$SCRATCH`. All images must be built from the **repo root** (`$SCRATCH/Magnet`) so that the `COPY` paths in the Dockerfiles resolve correctly.
+
+```bash
+cd $SCRATCH/Magnet
+mkdir -p $SCRATCH/ce-images
+
+srun -A <ACCOUNT> --pty bash
+```
+
+Build the Usagi image:
+
+```bash
+podman build -t usagi-ngc \
+  -f experiments/artifact-1/trace-replay/docker/Dockerfile.cuda12 .
+```
+
+```bash
+enroot import -x mount \
+  -o $SCRATCH/ce-images/usagi-ngc.sqsh \
+  podman://usagi-ngc
+```
+
+Build the Guidellm image:
+
+```bash
+podman build -t guidellm -f dependencies/guidellm/docker/Dockerfile.guidellm .
+```
+
+```bash
+enroot import -x mount \
+  -o $SCRATCH/ce-images/guidellm.sqsh \
+  podman://guidellm
+```
+
+Build the Load Generator image (build context is the load-generator source directory):
+
+```bash
+podman build -t load-generator \
+  -f code/load-generator/docker/Dockerfile \
+  code/load-generator/
+```
+
+```bash
+enroot import -x mount \
+  -o $SCRATCH/ce-images/load-generator.sqsh \
+  podman://load-generator
+```
+
+## Run
+
+Submit the jobs from the `trace-replay/` directory.
+
+For continuous batching:
+
+```bash
+sbatch --parsable -A a-g200 -p normal scripts/run_job.sh
+```
+
+For static batching across all timeout and batch-size configurations:
+
+```bash
+scripts/launch_experiments.sh
+```
+
+## Analyse and Plot the Data
+
+Please refer to the instructions provided in [README.md](README.md).

@@ -72,7 +72,7 @@ On the node dedicated for executing the load generator, set `TRACE_PATH` and `RE
 On the node dedicated for executing the serving instance, define the following parameters:
 
 ```bash
-ENGINE="vllm-sync-batch"
+ENGINE="vllm-async-batch"
 STORAGE_PATH="path/to/save/the/model"
 MODEL_NAME="Qwen/Qwen2.5-1.5B"
 TIMEOUT_VAL="0.500" # Change it to try different timeout values
