@@ -5,7 +5,7 @@ mounts = [
     "/iopsstor"
 ] 
 
-workdir = "${SCRATCH}/tutorials/usagi" 
+workdir = "${SCRATCH}/Magnet" 
 
 [annotations]
 

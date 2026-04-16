@@ -38,7 +38,7 @@ enroot import -x mount \
   podman://guidellm
 ```
 
-Build the KV-Cache Router image (build context is the router source directory):
+Build the KV-Cache Router image:
 
 ```bash
 podman build -t kv-cache-router \

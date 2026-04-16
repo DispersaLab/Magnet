@@ -2,6 +2,8 @@
 
 This artifact provides guidelines to reproduce the experiment presented in Section II on routing strategies.
 
+> **CSCS Clariden.Alps (SLURM):** To reproduce this experiment on the CSCS Clariden.Alps cluster, prepare the trace and then follow the instructions in [SLURM.md](SLURM.md).
+
 ## Software Requirements
 
 - Usagi (see [docker/Dockerfile.cuda12](docker/Dockerfile.cuda12) or [code/usagi/README.md](../../../code/usagi/README.md))
@@ -33,7 +35,12 @@ Among the output files, identify the one named `workload.csv`. Then convert it t
 python3 scripts/generate-conv-trace.py --csv-dataset workload.csv --chat-dataset chatalpaca-20k.json --time-range 10:03-10:09
 ```
 
-This produces `trace_conversational.json`, which is the trace used in this experiment.
+This produces `trace_conversational.json`, which is the trace used in this experiment. Move it to the `data/` directory before running the SLURM scripts:
+
+```bash
+mkdir -p data
+mv trace_conversational.json data/
+```
 
 ## Workflow - Serverless
 

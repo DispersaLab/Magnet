@@ -1,0 +1,14 @@
+image = "${SCRATCH}/ce-images/proxy.sqsh" 
+
+mounts = [
+    "/capstor",
+    "/iopsstor"
+] 
+
+workdir = "${SCRATCH}/Magnet" 
+
+[annotations]
+
+[env]
+PATH="/usr/local/cargo/bin:${PATH}"
+RUST_LOG="DEBUG"
