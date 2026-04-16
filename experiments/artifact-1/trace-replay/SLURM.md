@@ -38,7 +38,7 @@ enroot import -x mount \
   podman://guidellm
 ```
 
-Build the Load Generator image (build context is the load-generator source directory):
+Build the Load Generator image:
 
 ```bash
 podman build -t load-generator \
@@ -62,7 +62,15 @@ For continuous batching:
 sbatch --parsable -A a-g200 -p normal scripts/run_job.sh
 ```
 
-For static batching across all timeout and batch-size configurations:
+For static batching under a specific configuration (e.g., timeout=125ms, max-tokens=131072):
+
+```bash
+sbatch --parsable -A a-g200 -p normal scripts/run_job_batch_t125_bs131072.sh
+```
+
+Available scripts follow the pattern `run_job_batch_t<timeout_ms>_bs<max_tokens>.sh`, with timeouts in {50, 125, 250, 500} ms and batch sizes in {65536, 131072, 262144}.
+
+To submit all batching configurations at once:
 
 ```bash
 scripts/launch_experiments.sh
