@@ -45,7 +45,7 @@ srun --nodes=1 --ntasks=1 -w ${SERVER_NODE} \
   --output=logs/usagi_server_%j.out \
   --error=logs/usagi_server_%j.err \
   --overlap \
-  --environment=./docker/usagi-ngc-batch.toml \
+  --environment=./docker/usagi-ngc.toml \
   usagi \
     --model "Qwen/Qwen2.5-1.5B" \
     --host "0.0.0.0" \
