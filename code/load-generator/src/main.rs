@@ -352,7 +352,7 @@ async fn main() -> Result<()> {
 
     let mut ttfts: Vec<f64> = successful.iter().filter_map(|r| r.ttft_ms).collect();
     let mut latencies: Vec<f64> = successful.iter().map(|r| r.latency_ms).collect();
-    let mut itls: Vec<f64> = successful.iter().filter_map(|r| r.avg_itl_ms).collect();
+    let itls: Vec<f64> = successful.iter().filter_map(|r| r.avg_itl_ms).collect();
     let mut tpots: Vec<f64> = successful.iter().filter_map(|r| r.tpot_ms).collect();
     let total_tokens: u64 = successful.iter().map(|r| r.output_tokens as u64).sum();
 

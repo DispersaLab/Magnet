@@ -81,15 +81,6 @@ enroot import -x mount \
   podman://vllm-router-proxy
 ```
 
-## Prepare the Trace
-
-Generate `trace_conversational.json` following the [Workflow - Trace Generation](README.md#workflow---trace-generation) section in the README, then place it in the `data/` directory:
-
-```bash
-mkdir -p experiments/artifact-2/routing-strategies/data
-mv trace_conversational.json experiments/artifact-2/routing-strategies/data/
-```
-
 ## Run
 
 Submit the jobs from the `routing-strategies/` directory.
