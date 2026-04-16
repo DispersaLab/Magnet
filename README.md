@@ -1,6 +1,6 @@
 # Magnet Artifact
 
-This repository contains the artifacts accompanying the paper. It is organized into three top-level directories:
+This repository contains the artifacts accompanying the paper. It is organized into four top-level directories:
 
 | Directory | Contents |
 | --------- | -------- |

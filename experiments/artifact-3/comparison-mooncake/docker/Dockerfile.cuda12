@@ -16,11 +16,11 @@ RUN pip install vllm==0.12.0 --extra-index-url https://download.pytorch.org/whl/
 RUN pip install flashinfer-jit-cache==0.5.3 --index-url https://flashinfer.ai/whl/cu128
 
 WORKDIR /workspace/usagi_bench
-COPY ../../../../code/usagi/pyproject.toml .
-COPY ../../../../code/usagi/usagi/ ./usagi/
+COPY code/usagi/pyproject.toml .
+COPY code/usagi/usagi/ ./usagi/
 
 RUN mkdir -p /workspace/utils/
-COPY ../../../../code/gpu-monitor/ ./utils/gpu-monitor/
+COPY code/gpu-monitor/ ./utils/gpu-monitor/
 
 # Complete setup
 RUN pip install .
