@@ -1,0 +1,23 @@
+image = "${SCRATCH}/ce-images/usagi-ngc.sqsh" 
+
+mounts = [
+    "/capstor",
+    "/iopsstor"
+] 
+
+workdir = "${SCRATCH}/Magnet" 
+
+[annotations]
+com.hooks.aws_ofi_nccl.enabled = "true" 
+com.hooks.aws_ofi_nccl.variant = "cuda12"
+
+[env]
+NCCL_DEBUG = "WARN" 
+CUDA_CACHE_DISABLE = "1" 
+TORCH_NCCL_ASYNC_ERROR_HANDLING = "1" 
+MPICH_GPU_SUPPORT_ENABLED = "0"
+CUDA_VISIBLE_DEVICES= "0,1,2,3"
+LOG_LEVEL = "WARN"
+ENGINE="vllm-sync-batch-scalable"
+STORAGE_PATH="${SCRATCH}/usagi_cache"
+MODEL_NAME="Qwen/Qwen2.5-1.5B"

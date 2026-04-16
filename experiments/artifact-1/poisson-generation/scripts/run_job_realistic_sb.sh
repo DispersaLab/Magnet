@@ -13,7 +13,7 @@
 
 # Create logs directory if it doesn't exist
 mkdir -p logs
-mkdir -p results
+mkdir -p results/poisson_generation_sb
 
 # Get the list of allocated nodes
 NODES=($(scontrol show hostname $SLURM_JOB_NODELIST))

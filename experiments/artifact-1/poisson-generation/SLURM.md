@@ -42,7 +42,7 @@ enroot import -x mount \
 
 ## Run
 
-Submit the two batch jobs from the cluster:
+Submit the two batch jobs from the `poisson-generation/` directory:
 
 ```bash
 # Continuous batching
