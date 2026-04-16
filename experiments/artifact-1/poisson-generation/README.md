@@ -1,6 +1,6 @@
 # Poisson Generation
 
-This artifact provides guidelines to reproduce the experiment presented in Section II on batching strategies.
+This artifact provides guidelines to reproduce the experiment presented in Section II evaluating continuous and static batching under synthetic Poisson-distributed workloads derived from a real-world trace (Servegen m-mid). The load generator replays 300-second windows with varying arrival rates, modeling a 24-hour demand cycle.
 
 > **CSCS Clariden.Alps (SLURM):** To reproduce this experiment on the CSCS Clariden.Alps cluster, prepare the trace and then follow the instructions in [SLURM.md](SLURM.md).
 

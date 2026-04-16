@@ -1,6 +1,6 @@
 # Scaling
 
-This artifact provides guidelines to reproduce the experiment presented in Section II on batching strategies.
+This artifact provides guidelines to reproduce the experiment presented in Section II evaluating how continuous and static batching scale with the number of GPUs. Continuous batching uses multiple independent serving instances behind a load balancer; static batching uses a single multi-GPU instance via the `--parallelism` flag.
 
 > **CSCS Clariden.Alps (SLURM):** To reproduce this experiment on the CSCS Clariden.Alps cluster, prepare the trace and then follow the instructions in [SLURM.md](SLURM.md).
 

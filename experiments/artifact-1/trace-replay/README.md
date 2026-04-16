@@ -1,6 +1,8 @@
 # Trace Replay
 
-This artifact provides guidelines to reproduce the experiment presented in Section II on batching strategies.
+This artifact provides guidelines to reproduce the experiment presented in Section II evaluating continuous and static batching via faithful 1:1 replay of a Servegen trace window (18:00–22:00). The focus is on batch-level dynamics (batch duration, idle time, intra-batch imbalance) in addition to standard latency metrics.
+
+> **CSCS Clariden.Alps (SLURM):** To reproduce this experiment on the CSCS Clariden.Alps cluster, prepare the trace and then follow the instructions in [SLURM.md](SLURM.md).
 
 ## Software Requirements
 
