@@ -1,0 +1,13 @@
+image = "${SCRATCH}/ce-images/guidellm.sqsh" 
+
+mounts = [
+    "/capstor",
+    "/iopsstor"
+] 
+
+workdir = "${SCRATCH}/Magnet" 
+
+[annotations]
+
+[env]
+GUIDELLM__MAX_CONCURRENCY = "512"
