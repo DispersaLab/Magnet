@@ -32,7 +32,13 @@ Among the output files, identify the one named `workload.csv`. Then convert it t
 python3 scripts/generate-conv-trace.py --dataset workload.csv --time-range 18:00-22:00
 ```
 
-This produces `trace.json`, which is the trace used in this experiment.
+This produces `trace.json`, which is the trace used in this experiment. Move it to the `data/` directory inside `trace-replay/` before running the SLURM scripts:
+
+```bash
+mv trace.json data/trace.json
+```
+
+Alternatively, edit the `TRACE_PATH` variable at the top of each script to point to the actual location of the file.
 
 ## Workflow - Continuous Batching
 
