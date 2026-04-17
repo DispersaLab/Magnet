@@ -36,7 +36,12 @@ Among the output files, identify the one named `workload.csv`. Then convert it t
 python3 scripts/generate-conv-trace.py --csv-dataset workload.csv --chat-dataset chatalpaca-20k.json --time-range 10:03-10:09
 ```
 
-This produces `trace_conversational.json`, which is the trace used in this experiment.
+This produces `trace_conversational.json`, which is the trace used in this experiment.  Move it to the `data/` directory before running the SLURM scripts:
+
+```bash
+mkdir -p data
+mv trace_conversational.json data/
+```
 
 ## Workflow - Common Server Setup
 
