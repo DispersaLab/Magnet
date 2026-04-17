@@ -2,6 +2,8 @@
 
 This artifact provides guidelines to reproduce the scaling experiment presented in Section V, comparing Magnet with dynamic scaling against a fixed single-server and a fixed four-server deployment.
 
+> **CSCS Clariden.Alps (SLURM):** To reproduce this experiment on the CSCS Clariden.Alps cluster, prepare the trace and then follow the instructions in [SLURM.md](SLURM.md).
+
 ## Software Requirements
 
 - Usagi (see [docker/Dockerfile.cuda12](docker/Dockerfile.cuda12) or [code/usagi/README.md](../../../code/usagi/README.md))
