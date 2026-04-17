@@ -77,7 +77,7 @@ run_experiment() {
 
     echo "[$EXP_ID] Starting vllm-router on ${ROUTER}..."
     srun --nodes=1 --ntasks=1 -w ${ROUTER} --output=logs/router_${LOG_SUFFIX}.out --error=logs/router_${LOG_SUFFIX}.err \
-      --environment=./example/vllm-router/vllm-router.toml \
+      --environment=../../dependencies/vllm-router/docker/vllm-router.toml \
       vllm-router \
         --host "0.0.0.0" \
         --port ${ROUTER_PORT} \
@@ -87,7 +87,7 @@ run_experiment() {
 
     echo "[$EXP_ID] Starting session proxy on ${PROXY}..."
     srun --nodes=1 --ntasks=1 -w ${PROXY} --output=logs/proxy_${LOG_SUFFIX}.out --error=logs/proxy_${LOG_SUFFIX}.err \
-      --environment=./example/vllm-router/vllm-router.toml \
+      --environment=../../code/vllm-router-proxy/docker/rust.toml \
       vllm-router-proxy \
         --listen "0.0.0.0:${PROXY_PORT}" \
         --upstream "${ROUTER_URL}" \
