@@ -14,7 +14,7 @@ An inference server wrapping [vLLM](https://github.com/vllm-project/vllm). Usagi
 
 ### `load-generator/`
 
-A trace-replay load generator written in Rust. It replays pre-recorded request traces against an inference endpoint, honouring the original inter-arrival times, and records per-request latency metrics (TTFT, TBT, end-to-end latency).
+A trace-replay load generator written in Rust. It replays pre-recorded request traces against an inference endpoint, honouring the original inter-arrival times, and records per-request latency metrics (TTFT, TPOT, end-to-end latency).
 
 ### `kv-cache-router/`
 
