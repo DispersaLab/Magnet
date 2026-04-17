@@ -53,7 +53,7 @@ enroot import -x mount \
   podman://guidellm-0.3.1
 ```
 
-Build the vLLM Router image (clones from GitHub, no local source needed):
+Build the vLLM Router image:
 
 ```bash
 podman build -t vllm-router \

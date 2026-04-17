@@ -37,7 +37,6 @@ This produces a `dataset_tmp/` directory with one subdirectory per conversation 
 mv -r dataset_tmp $SCRATCH/Magnet/experiments/artifact-3/lambda/data/
 ```
 
-
 The load trace is `data/windows_summary-constant.csv` (constant 300 req/s).
 
 ## Workflow - Common Server Setup
