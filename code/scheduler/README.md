@@ -1,6 +1,6 @@
-# Scheduler
+# Scheduler — Magnet
 
-A KV-cache aware reverse proxy for [vLLM](https://github.com/vllm-project/vllm), written in Rust. It routes OpenAI-compatible inference requests to the worker instance with the highest KV-cache prefix match, reducing redundant prefill computation in multi-instance deployments.
+Magnet is a scheduling framework for serverless LLM inference, written in Rust. It introduces a **hybrid push-and-pull scheduling model** to maximise continuous resource utilisation across serverless instances, and a **pluggable cache-affinity routing abstraction** that routes each request to the instance most likely to hold the relevant KV-cache entries, reducing redundant prefill computation in multi-turn, multi-instance deployments.
 
 ## Overview
 

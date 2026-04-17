@@ -1,6 +1,6 @@
 # Usagi
 
-Usagi (兎 - "rabbit" in Japanese) is a high-performance, scalable, and extensible inference benchmark framework designed to serve LLMs efficiently. It provides a unified interface to evaluate the performance of various LLM backends under realistic and synthetic workloads.
+Usagi (兎 - "rabbit" in Japanese) is an inference server wrapping [vLLM](https://github.com/vllm-project/vllm) that was used in the Magnet evaluation to simulate serverless LLM function instances. It extends vLLM with support for multiple batching strategies (continuous batching via `vllm-async`, synchronous batching via `vllm-sync-batch`) and implements the pull-scheduling protocol required by Magnet's hybrid push-and-pull dispatch mode, exposing endpoints for request pulling and response streaming alongside the standard OpenAI-compatible API.
 
 ---
 
