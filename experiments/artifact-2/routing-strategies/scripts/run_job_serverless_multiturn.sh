@@ -11,6 +11,11 @@
 #SBATCH --output=logs/usagi_bench_%j.out
 #SBATCH --error=logs/usagi_bench_%j.err
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MAGNET_ROOT="$(cd "${SCRIPT_DIR}/../../../.." && pwd)"
+EXP_DIR="${SCRIPT_DIR}/.."
+
+
 
 # Create logs directory if it doesn't exist
 mkdir -p logs
@@ -62,7 +67,7 @@ echo "Starting Usagi servers on 4 nodes..."
 srun --nodes=1 --ntasks=1 -w ${SERVER_NODE_1} \
   --output=logs/usagi_server_1_%j.out \
   --error=logs/usagi_server_1_%j.err \
-  --environment=./docker/usagi-ngc.toml \
+  --environment=${EXP_DIR}/docker/usagi-ngc.toml \
   usagi \
     --model "openai/gpt-oss-20b" \
     --host "0.0.0.0" \
@@ -83,7 +88,7 @@ SERVER_PID_1=$!
 srun --nodes=1 --ntasks=1 -w ${SERVER_NODE_2} \
   --output=logs/usagi_server_2_%j.out \
   --error=logs/usagi_server_2_%j.err \
-  --environment=./docker/usagi-ngc.toml \
+  --environment=${EXP_DIR}/docker/usagi-ngc.toml \
   usagi \
     --model "openai/gpt-oss-20b" \
     --host "0.0.0.0" \
@@ -104,7 +109,7 @@ SERVER_PID_2=$!
 srun --nodes=1 --ntasks=1 -w ${SERVER_NODE_3} \
   --output=logs/usagi_server_3_%j.out \
   --error=logs/usagi_server_3_%j.err \
-  --environment=./docker/usagi-ngc.toml \
+  --environment=${EXP_DIR}/docker/usagi-ngc.toml \
   usagi \
     --model "openai/gpt-oss-20b" \
     --host "0.0.0.0" \
@@ -125,7 +130,7 @@ SERVER_PID_3=$!
 srun --nodes=1 --ntasks=1 -w ${SERVER_NODE_4} \
   --output=logs/usagi_server_4_%j.out \
   --error=logs/usagi_server_4_%j.err \
-  --environment=./docker/usagi-ngc.toml \
+  --environment=${EXP_DIR}/docker/usagi-ngc.toml \
   usagi \
     --model "openai/gpt-oss-20b" \
     --host "0.0.0.0" \
@@ -154,19 +159,19 @@ echo "Starting GPU monitors..."
 RES_DIR="results/routing_serverless/job_${SLURM_JOB_ID}"
 mkdir -p "${RES_DIR}"
 srun --nodes=1 --ntasks=1 -w ${SERVER_NODE_1} --error=logs/gpu_monitor_1_%j.err --overlap \
-  --environment=./docker/usagi-ngc.toml \
+  --environment=${EXP_DIR}/docker/usagi-ngc.toml \
   gpu-monitor 0 > "${RES_DIR}/gpu_metrics_1.csv" &
 GPU_PID_1=$!
 srun --nodes=1 --ntasks=1 -w ${SERVER_NODE_2} --error=logs/gpu_monitor_2_%j.err --overlap \
-  --environment=./docker/usagi-ngc.toml \
+  --environment=${EXP_DIR}/docker/usagi-ngc.toml \
   gpu-monitor 0 > "${RES_DIR}/gpu_metrics_2.csv" &
 GPU_PID_2=$!
 srun --nodes=1 --ntasks=1 -w ${SERVER_NODE_3} --error=logs/gpu_monitor_3_%j.err --overlap \
-  --environment=./docker/usagi-ngc.toml \
+  --environment=${EXP_DIR}/docker/usagi-ngc.toml \
   gpu-monitor 0 > "${RES_DIR}/gpu_metrics_3.csv" &
 GPU_PID_3=$!
 srun --nodes=1 --ntasks=1 -w ${SERVER_NODE_4} --error=logs/gpu_monitor_4_%j.err --overlap \
-  --environment=./docker/usagi-ngc.toml \
+  --environment=${EXP_DIR}/docker/usagi-ngc.toml \
   gpu-monitor 0 > "${RES_DIR}/gpu_metrics_4.csv" &
 GPU_PID_4=$!
 
@@ -175,7 +180,7 @@ echo "Starting Router on ${ROUTER_NODE} (${ROUTER_IP})..."
 srun --nodes=1 --ntasks=1 -w ${ROUTER_NODE} \
   --output=logs/usagi_router_%j.out \
   --error=logs/usagi_router_%j.err \
-  --environment=../../code/kv-cache-router/docker/rust.toml \
+  --environment=${MAGNET_ROOT}/code/kv-cache-router/docker/rust.toml \
   kv-cache-router \
     --server-addrs "http://${SERVER_IP_1}:${SERVER_PORT}/api" \
     --server-addrs "http://${SERVER_IP_2}:${SERVER_PORT}/api" \
@@ -220,7 +225,7 @@ echo "=========================================="
 srun --nodes=1 --ntasks=1 -w ${CLIENT_NODE} \
   --output=logs/benchmark_%j.out \
   --error=logs/benchmark_%j.err \
-  --environment=../../code/load-generator/docker/rust.toml \
+  --environment=${MAGNET_ROOT}/code/load-generator/docker/rust.toml \
   load-generator \
     --trace "data/trace_conversational.json" \
     --url "${ROUTER_URL}" \

@@ -11,6 +11,11 @@
 #SBATCH --output=logs/usagi_bench_%j.out
 #SBATCH --error=logs/usagi_bench_%j.err
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MAGNET_ROOT="$(cd "${SCRIPT_DIR}/../../../.." && pwd)"
+EXP_DIR="${SCRIPT_DIR}/.."
+
+
 
 # Create logs directory if it doesn't exist
 mkdir -p logs
@@ -42,7 +47,7 @@ echo "Starting Usagi server on ${SERVER_NODE}..."
 srun --nodes=1 --ntasks=1 -w ${SERVER_NODE} \
   --output=logs/usagi_server_%j.out \
   --error=logs/usagi_server_%j.err \
-  --environment=./docker/usagi-ngc.toml \
+  --environment=${EXP_DIR}/docker/usagi-ngc.toml \
   usagi \
     --model "Qwen/Qwen2.5-1.5B" \
     --host "0.0.0.0" \

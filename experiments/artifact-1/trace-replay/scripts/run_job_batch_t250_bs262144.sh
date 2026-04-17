@@ -11,6 +11,11 @@
 #SBATCH --output=logs/usagi_bench_%j.out
 #SBATCH --error=logs/usagi_bench_%j.err
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MAGNET_ROOT="$(cd "${SCRIPT_DIR}/../../../.." && pwd)"
+EXP_DIR="${SCRIPT_DIR}/.."
+
+
 
 mkdir -p logs
 
@@ -47,7 +52,7 @@ srun --nodes=1 --ntasks=1 -w ${SERVER_NODE} \
   --output=logs/usagi_server_%j.out \
   --error=logs/usagi_server_%j.err \
   --overlap \
-  --environment=./docker/usagi-ngc-batch.toml \
+  --environment=${EXP_DIR}/docker/usagi-ngc-batch.toml \
   usagi \
     --model "Qwen/Qwen2.5-1.5B" \
     --host "0.0.0.0" \
@@ -76,7 +81,7 @@ GPU_METRICS_FILE="${RESULTS_DIR}/gpu_metrics.csv"
 srun --nodes=1 --ntasks=1 -w ${SERVER_NODE} \
   --error=logs/gpu_monitor_%j.err \
   --overlap \
-  --environment=./docker/usagi-ngc-batch.toml \
+  --environment=${EXP_DIR}/docker/usagi-ngc-batch.toml \
   gpu-monitor 0 > "${GPU_METRICS_FILE}" &
 
 GPU_MONITOR_PID=$!
@@ -108,7 +113,7 @@ echo "Starting load generator on ${CLIENT_NODE}..."
 srun --nodes=1 --ntasks=1 -w ${CLIENT_NODE} \
   --output=logs/benchmark_%j.out \
   --error=logs/benchmark_%j.err \
-  --environment=../../code/load-generator/docker/rust.toml \
+  --environment=${MAGNET_ROOT}/code/load-generator/docker/rust.toml \
   load-generator \
     --trace "${TRACE_PATH}" \
     --url "http://${SERVER_IP}:8000/api" \

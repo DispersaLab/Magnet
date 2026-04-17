@@ -11,6 +11,11 @@
 #SBATCH --output=logs/usagi_bench_%j.out
 #SBATCH --error=logs/usagi_bench_%j.err
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MAGNET_ROOT="$(cd "${SCRIPT_DIR}/../../../.." && pwd)"
+EXP_DIR="${SCRIPT_DIR}/.."
+
+
 PARALLELISM=2  # Adjust this value based on the desired level of parallelism
 
 # Create logs directory if it doesn't exist
@@ -57,7 +62,7 @@ echo "Starting Usagi servers on 2 nodes..."
 srun --nodes=1 --ntasks=1 -w ${SERVER_NODE_1} \
   --output=logs/usagi_server_1_%j.out \
   --error=logs/usagi_server_1_%j.err \
-  --environment=./docker/usagi-ngc.toml \
+  --environment=${EXP_DIR}/docker/usagi-ngc.toml \
   usagi \
     --model "Qwen/Qwen2.5-1.5B" \
     --host "0.0.0.0" \
@@ -77,7 +82,7 @@ SERVER_PID_1=$!
 srun --nodes=1 --ntasks=1 -w ${SERVER_NODE_2} \
   --output=logs/usagi_server_2_%j.out \
   --error=logs/usagi_server_2_%j.err \
-  --environment=./docker/usagi-ngc.toml \
+  --environment=${EXP_DIR}/docker/usagi-ngc.toml \
   usagi \
     --model "Qwen/Qwen2.5-1.5B" \
     --host "0.0.0.0" \
@@ -105,7 +110,7 @@ echo "Starting Router on ${ROUTER_NODE} (${ROUTER_IP})..."
 srun --nodes=1 --ntasks=1 -w ${ROUTER_NODE} \
   --output=logs/usagi_router_%j.out \
   --error=logs/usagi_router_%j.err \
-  --environment=../../code/kv-cache-router/docker/rust.toml \
+  --environment=${MAGNET_ROOT}/code/kv-cache-router/docker/rust.toml \
   kv-cache-router \
     --server-addrs "http://${SERVER_IP_1}:${SERVER_PORT}/api" \
     --server-addrs "http://${SERVER_IP_2}:${SERVER_PORT}/api" \
@@ -146,7 +151,7 @@ echo "Starting benchmark on ${CLIENT_NODE}..."
 srun --nodes=1 --ntasks=1 -w ${CLIENT_NODE} \
   --output=logs/benchmark_%j.out \
   --error=logs/benchmark_%j.err \
-  --environment=../../dependencies/guidellm/docker/guidellm.toml \
+  --environment=${MAGNET_ROOT}/dependencies/guidellm/docker/guidellm.toml \
   python3 scripts/run_benchmark.py \
     --server "${ROUTER_URL}" \
     --output-dir "results/scaling_cb/job_${SLURM_JOB_ID}" \

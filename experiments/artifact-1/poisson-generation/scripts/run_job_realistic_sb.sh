@@ -11,6 +11,11 @@
 #SBATCH --output=logs/usagi_bench_multi_%j.out
 #SBATCH --error=logs/usagi_bench_multi_%j.err
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MAGNET_ROOT="$(cd "${SCRIPT_DIR}/../../../.." && pwd)"
+EXP_DIR="${SCRIPT_DIR}/.."
+
+
 # Create logs directory if it doesn't exist
 mkdir -p logs
 mkdir -p results/poisson_generation_sb
@@ -46,7 +51,7 @@ run_experiment() {
     srun --nodes=1 --ntasks=1 -w ${SERVER_NODE} \
       --output=logs/usagi_server_${LOG_SUFFIX}.out \
       --error=logs/usagi_server_${LOG_SUFFIX}.err \
-      --environment=./docker/usagi-ngc-sb.toml \
+      --environment=${EXP_DIR}/docker/usagi-ngc-sb.toml \
       usagi \
         --model "Qwen/Qwen2.5-1.5B" \
         --host "0.0.0.0" \

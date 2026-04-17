@@ -11,6 +11,11 @@
 #SBATCH --output=logs/usagi_bench_vllm_router_%j.out
 #SBATCH --error=logs/usagi_bench_vllm_router_%j.err
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MAGNET_ROOT="$(cd "${SCRIPT_DIR}/../../../.." && pwd)"
+EXP_DIR="${SCRIPT_DIR}/.."
+
+
 mkdir -p logs
 mkdir -p results/routing_vllm_consistent_hash
 
@@ -53,22 +58,22 @@ run_experiment() {
     echo "[$EXP_ID] Starting Usagi servers..."
 
     srun --nodes=1 --ntasks=1 -w ${S1} --output=logs/server_1_${LOG_SUFFIX}.out --error=logs/server_1_${LOG_SUFFIX}.err \
-      --environment=./docker/usagi-ngc.toml \
+      --environment=${EXP_DIR}/docker/usagi-ngc.toml \
       usagi --scheduler-max-in-flight 0 --scheduler-prefill-concurrency 0 --model "openai/gpt-oss-20b" --scheduler_addr http://${ROUTER_IP}:${ROUTER_PORT} --host "0.0.0.0" --port ${SERVER_PORT} --tensor-parallel-size 1 --gpu-memory-utilization 0.90 --dtype bfloat16 --kv-cache-dtype fp8 --enable-chunked-prefill --enable-prefix-caching --max-num-seqs 256 --prefix-caching-hash-algo "sha256_cbor" --kv-events-config '{"enable_kv_cache_events": true, "replay_endpoint": "tcp://*:5558"}' --metrics --metrics-dir "${RES_DIR}/metrics_1/" &
     local PID_1=$!
 
     srun --nodes=1 --ntasks=1 -w ${S2} --output=logs/server_2_${LOG_SUFFIX}.out --error=logs/server_2_${LOG_SUFFIX}.err \
-      --environment=./docker/usagi-ngc.toml \
+      --environment=${EXP_DIR}/docker/usagi-ngc.toml \
       usagi --scheduler-max-in-flight 0 --scheduler-prefill-concurrency 0 --model "openai/gpt-oss-20b" --scheduler_addr http://${ROUTER_IP}:${ROUTER_PORT} --host "0.0.0.0" --port ${SERVER_PORT} --tensor-parallel-size 1 --gpu-memory-utilization 0.90 --dtype bfloat16 --kv-cache-dtype fp8 --enable-chunked-prefill --enable-prefix-caching --max-num-seqs 256 --prefix-caching-hash-algo "sha256_cbor" --kv-events-config '{"enable_kv_cache_events": true, "replay_endpoint": "tcp://*:5558"}' --metrics --metrics-dir "${RES_DIR}/metrics_2/" &
     local PID_2=$!
 
     srun --nodes=1 --ntasks=1 -w ${S3} --output=logs/server_3_${LOG_SUFFIX}.out --error=logs/server_3_${LOG_SUFFIX}.err \
-      --environment=./docker/usagi-ngc.toml \
+      --environment=${EXP_DIR}/docker/usagi-ngc.toml \
       usagi --scheduler-max-in-flight 0 --scheduler-prefill-concurrency 0 --model "openai/gpt-oss-20b" --scheduler_addr http://${ROUTER_IP}:${ROUTER_PORT} --host "0.0.0.0" --port ${SERVER_PORT} --tensor-parallel-size 1 --gpu-memory-utilization 0.90 --dtype bfloat16 --kv-cache-dtype fp8 --enable-chunked-prefill --enable-prefix-caching --max-num-seqs 256 --prefix-caching-hash-algo "sha256_cbor" --kv-events-config '{"enable_kv_cache_events": true, "replay_endpoint": "tcp://*:5558"}' --metrics --metrics-dir "${RES_DIR}/metrics_3/" &
     local PID_3=$!
 
     srun --nodes=1 --ntasks=1 -w ${S4} --output=logs/server_4_${LOG_SUFFIX}.out --error=logs/server_4_${LOG_SUFFIX}.err \
-      --environment=./docker/usagi-ngc.toml \
+      --environment=${EXP_DIR}/docker/usagi-ngc.toml \
       usagi --scheduler-max-in-flight 0 --scheduler-prefill-concurrency 0 --model "openai/gpt-oss-20b" --scheduler_addr http://${ROUTER_IP}:${ROUTER_PORT} --host "0.0.0.0" --port ${SERVER_PORT} --tensor-parallel-size 1 --gpu-memory-utilization 0.90 --dtype bfloat16 --kv-cache-dtype fp8 --enable-chunked-prefill --enable-prefix-caching --max-num-seqs 256 --prefix-caching-hash-algo "sha256_cbor" --kv-events-config '{"enable_kv_cache_events": true, "replay_endpoint": "tcp://*:5558"}' --metrics --metrics-dir "${RES_DIR}/metrics_4/" &
     local PID_4=$!
 
@@ -77,7 +82,7 @@ run_experiment() {
 
     echo "[$EXP_ID] Starting vllm-router on ${ROUTER}..."
     srun --nodes=1 --ntasks=1 -w ${ROUTER} --output=logs/router_${LOG_SUFFIX}.out --error=logs/router_${LOG_SUFFIX}.err \
-      --environment=../../dependencies/vllm-router/docker/vllm-router.toml \
+      --environment=${MAGNET_ROOT}/dependencies/vllm-router/docker/vllm-router.toml \
       vllm-router \
         --host "0.0.0.0" \
         --port ${ROUTER_PORT} \
@@ -87,7 +92,7 @@ run_experiment() {
 
     echo "[$EXP_ID] Starting session proxy on ${PROXY}..."
     srun --nodes=1 --ntasks=1 -w ${PROXY} --output=logs/proxy_${LOG_SUFFIX}.out --error=logs/proxy_${LOG_SUFFIX}.err \
-      --environment=../../code/vllm-router-proxy/docker/rust.toml \
+      --environment=${MAGNET_ROOT}/code/vllm-router-proxy/docker/rust.toml \
       vllm-router-proxy \
         --listen "0.0.0.0:${PROXY_PORT}" \
         --upstream "${ROUTER_URL}" \
@@ -97,19 +102,19 @@ run_experiment() {
     # Launch GPU monitor on each server node
     echo "[$EXP_ID] Starting GPU monitors..."
     srun --nodes=1 --ntasks=1 -w ${S1} --error=logs/gpu_monitor_1_${LOG_SUFFIX}.err --overlap \
-      --environment=./docker/usagi-ngc.toml \
+      --environment=${EXP_DIR}/docker/usagi-ngc.toml \
       gpu-monitor 0 > "${RES_DIR}/gpu_metrics_1.csv" &
     local GPU_PID_1=$!
     srun --nodes=1 --ntasks=1 -w ${S2} --error=logs/gpu_monitor_2_${LOG_SUFFIX}.err --overlap \
-      --environment=./docker/usagi-ngc.toml \
+      --environment=${EXP_DIR}/docker/usagi-ngc.toml \
       gpu-monitor 0 > "${RES_DIR}/gpu_metrics_2.csv" &
     local GPU_PID_2=$!
     srun --nodes=1 --ntasks=1 -w ${S3} --error=logs/gpu_monitor_3_${LOG_SUFFIX}.err --overlap \
-      --environment=./docker/usagi-ngc.toml \
+      --environment=${EXP_DIR}/docker/usagi-ngc.toml \
       gpu-monitor 0 > "${RES_DIR}/gpu_metrics_3.csv" &
     local GPU_PID_3=$!
     srun --nodes=1 --ntasks=1 -w ${S4} --error=logs/gpu_monitor_4_${LOG_SUFFIX}.err --overlap \
-      --environment=./docker/usagi-ngc.toml \
+      --environment=${EXP_DIR}/docker/usagi-ngc.toml \
       gpu-monitor 0 > "${RES_DIR}/gpu_metrics_4.csv" &
     local GPU_PID_4=$!
 
@@ -138,7 +143,7 @@ run_experiment() {
 
     echo "[$EXP_ID] Starting benchmark (via proxy ${PROXY_URL})..."
     srun --nodes=1 --ntasks=1 -w ${CLIENT} --output=logs/benchmark_${LOG_SUFFIX}.out --error=logs/benchmark_${LOG_SUFFIX}.err \
-      --environment=../../code/load-generator/docker/rust.toml \
+      --environment=${MAGNET_ROOT}/code/load-generator/docker/rust.toml \
       load-generator \
         --trace "data/trace_conversational.json" \
         --url "${PROXY_URL}" \

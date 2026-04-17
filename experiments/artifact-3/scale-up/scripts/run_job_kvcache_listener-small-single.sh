@@ -11,6 +11,11 @@
 #SBATCH --output=logs/usagi_bench_batched_%j.out
 #SBATCH --error=logs/usagi_bench_batched_%j.err
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MAGNET_ROOT="$(cd "${SCRIPT_DIR}/../../../.." && pwd)"
+EXP_DIR="${SCRIPT_DIR}/.."
+
+
 mkdir -p logs
 mkdir -p results
 
@@ -44,7 +49,7 @@ run_experiment() {
     echo "[$EXP_ID] Starting Usagi server..."
 
     srun --nodes=1 --ntasks=1 -w ${S1} --output=logs/server_1_${LOG_SUFFIX}.out --error=logs/server_1_${LOG_SUFFIX}.err \
-      --environment=./docker/usagi-ngc.toml \
+      --environment=${EXP_DIR}/docker/usagi-ngc.toml \
       usagi --scheduler-max-in-flight 0 --scheduler-prefill-concurrency 0 --model "openai/gpt-oss-20b" --scheduler_addr http://${ROUTER_IP}:${ROUTER_PORT} --host "0.0.0.0" --port ${SERVER_PORT} --tensor-parallel-size 1 --gpu-memory-utilization 0.90 --dtype bfloat16 --kv-cache-dtype fp8 --enable-chunked-prefill --enable-prefix-caching --max-num-seqs 256 --prefix-caching-hash-algo "sha256_cbor" --kv-events-config '{"enable_kv_cache_events": true, "replay_endpoint": "tcp://*:5558"}' --metrics --metrics-dir "${RES_DIR}/metrics_1/" &
     local PID_1=$!
 
@@ -54,13 +59,13 @@ run_experiment() {
     # Launch GPU monitor on server node
     echo "[$EXP_ID] Starting GPU monitor..."
     srun --nodes=1 --ntasks=1 -w ${S1} --error=logs/gpu_monitor_1_${LOG_SUFFIX}.err --overlap \
-      --environment=./docker/usagi-ngc.toml \
+      --environment=${EXP_DIR}/docker/usagi-ngc.toml \
       gpu-monitor 0 > "${RES_DIR}/gpu_metrics_1.csv" &
     local GPU_PID_1=$!
 
     echo "[$EXP_ID] Starting Router on ${ROUTER}..."
     srun --nodes=1 --ntasks=1 -w ${ROUTER} --output=logs/router_${LOG_SUFFIX}.out --error=logs/router_${LOG_SUFFIX}.err \
-      --environment=../../code/scheduler/docker/rust.toml \
+      --environment=${MAGNET_ROOT}/code/scheduler/docker/rust.toml \
       scheduler --server-addrs "${IP_1}" \
       --mode push-pull --policy precise --push-batch-size 256 --pull-batch-size 32 --push-batch-timeout-ms 10  --model "openai/gpt-oss-20b" --load-penalty ${LOAD_PENALTY} --python-hash-seed "42" &
     local ROUTER_PID=$!
@@ -90,7 +95,7 @@ run_experiment() {
 
     echo "[$EXP_ID] Starting benchmark..."
     srun --nodes=1 --ntasks=1 -w ${CLIENT} --output=logs/benchmark_${LOG_SUFFIX}.out --error=logs/benchmark_${LOG_SUFFIX}.err \
-      --environment=../../code/load-generator/docker/rust.toml \
+      --environment=${MAGNET_ROOT}/code/load-generator/docker/rust.toml \
       load-generator \
         --trace "data/trace_conversational.json" \
         --url "${ROUTER_URL}" \

@@ -11,6 +11,11 @@
 #SBATCH --output=logs/usagi_bench_hybrid_precise_%j.out
 #SBATCH --error=logs/usagi_bench_hybrid_precise_%j.err
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MAGNET_ROOT="$(cd "${SCRIPT_DIR}/../../../.." && pwd)"
+EXP_DIR="${SCRIPT_DIR}/.."
+
+
 # Ablation: Hybrid Push and Pull + Precise (KV-cache aware) routing.
 # Usagi workers actively pull requests from the scheduler queue.
 
@@ -53,22 +58,22 @@ run_experiment() {
     echo "[$EXP_ID] Starting Usagi servers..."
 
     srun --nodes=1 --ntasks=1 -w ${S1} --output=logs/server_1_${LOG_SUFFIX}.out --error=logs/server_1_${LOG_SUFFIX}.err \
-      --environment=./docker/usagi-ngc.toml \
+      --environment=${EXP_DIR}/docker/usagi-ngc.toml \
       usagi --scheduler-max-in-flight 0 --scheduler-prefill-concurrency 0 --model "openai/gpt-oss-20b" --scheduler_addr http://${ROUTER_IP}:${ROUTER_PORT} --host "0.0.0.0" --port ${SERVER_PORT} --tensor-parallel-size 4 --gpu-memory-utilization 0.90 --dtype bfloat16 --kv-cache-dtype fp8 --enable-chunked-prefill --enable-prefix-caching --max-num-seqs 512 --max-num-batched-tokens 8192 --prefix-caching-hash-algo "sha256_cbor" --kv-events-config '{"enable_kv_cache_events": true, "replay_endpoint": "tcp://*:5558"}' &
     local PID_1=$!
 
     srun --nodes=1 --ntasks=1 -w ${S2} --output=logs/server_2_${LOG_SUFFIX}.out --error=logs/server_2_${LOG_SUFFIX}.err \
-      --environment=./docker/usagi-ngc.toml \
+      --environment=${EXP_DIR}/docker/usagi-ngc.toml \
       usagi --scheduler-max-in-flight 0 --scheduler-prefill-concurrency 0 --model "openai/gpt-oss-20b" --scheduler_addr http://${ROUTER_IP}:${ROUTER_PORT} --host "0.0.0.0" --port ${SERVER_PORT} --tensor-parallel-size 4 --gpu-memory-utilization 0.90 --dtype bfloat16 --kv-cache-dtype fp8 --enable-chunked-prefill --enable-prefix-caching --max-num-seqs 512 --max-num-batched-tokens 8192 --prefix-caching-hash-algo "sha256_cbor" --kv-events-config '{"enable_kv_cache_events": true, "replay_endpoint": "tcp://*:5558"}' &
     local PID_2=$!
 
     srun --nodes=1 --ntasks=1 -w ${S3} --output=logs/server_3_${LOG_SUFFIX}.out --error=logs/server_3_${LOG_SUFFIX}.err \
-      --environment=./docker/usagi-ngc.toml \
+      --environment=${EXP_DIR}/docker/usagi-ngc.toml \
       usagi --scheduler-max-in-flight 0 --scheduler-prefill-concurrency 0 --model "openai/gpt-oss-20b" --scheduler_addr http://${ROUTER_IP}:${ROUTER_PORT} --host "0.0.0.0" --port ${SERVER_PORT} --tensor-parallel-size 4 --gpu-memory-utilization 0.90 --dtype bfloat16 --kv-cache-dtype fp8 --enable-chunked-prefill --enable-prefix-caching --max-num-seqs 512 --max-num-batched-tokens 8192 --prefix-caching-hash-algo "sha256_cbor" --kv-events-config '{"enable_kv_cache_events": true, "replay_endpoint": "tcp://*:5558"}' &
     local PID_3=$!
 
     srun --nodes=1 --ntasks=1 -w ${S4} --output=logs/server_4_${LOG_SUFFIX}.out --error=logs/server_4_${LOG_SUFFIX}.err \
-      --environment=./docker/usagi-ngc.toml \
+      --environment=${EXP_DIR}/docker/usagi-ngc.toml \
       usagi --scheduler-max-in-flight 0 --scheduler-prefill-concurrency 0 --model "openai/gpt-oss-20b" --scheduler_addr http://${ROUTER_IP}:${ROUTER_PORT} --host "0.0.0.0" --port ${SERVER_PORT} --tensor-parallel-size 4 --gpu-memory-utilization 0.90 --dtype bfloat16 --kv-cache-dtype fp8 --enable-chunked-prefill --enable-prefix-caching --max-num-seqs 512 --max-num-batched-tokens 8192 --prefix-caching-hash-algo "sha256_cbor" --kv-events-config '{"enable_kv_cache_events": true, "replay_endpoint": "tcp://*:5558"}' &
     local PID_4=$!
 
@@ -77,7 +82,7 @@ run_experiment() {
 
     echo "[$EXP_ID] Starting Router on ${ROUTER}..."
     srun --nodes=1 --ntasks=1 -w ${ROUTER} --output=logs/router_${LOG_SUFFIX}.out --error=logs/router_${LOG_SUFFIX}.err \
-      --environment=../../code/scheduler/docker/rust.toml \
+      --environment=${MAGNET_ROOT}/code/scheduler/docker/rust.toml \
       scheduler --server-addrs "${IP_1}" --server-addrs "${IP_2}" --server-addrs "${IP_3}" --server-addrs "${IP_4}" \
       --mode push-pull --policy precise --push-batch-size 256 --pull-batch-size 32 --push-batch-timeout-ms 10 --model "openai/gpt-oss-20b" --load-penalty ${LOAD_PENALTY} --python-hash-seed "42" \
       --metrics --metrics-dir "${RES_DIR}" &
@@ -108,7 +113,7 @@ run_experiment() {
 
     echo "[$EXP_ID] Starting benchmark..."
     srun --nodes=1 --ntasks=1 -w ${CLIENT} --output=logs/benchmark_${LOG_SUFFIX}.out --error=logs/benchmark_${LOG_SUFFIX}.err \
-      --environment=../../dependencies/guidellm-0.3.1/docker/guidellm.toml \
+      --environment=${MAGNET_ROOT}/dependencies/guidellm-0.3.1/docker/guidellm.toml \
       guidellm benchmark \
         --target "${ROUTER_URL}" \
         --rate-type constant \
