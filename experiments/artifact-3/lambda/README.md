@@ -31,7 +31,13 @@ python generate_conversation.py \
   --shards 4
 ```
 
-This produces a `dataset_tmp/` directory with one subdirectory per conversation turn (`1_turn/`, `2_turn/`, …).
+This produces a `dataset_tmp/` directory with one subdirectory per conversation turn (`1_turn/`, `2_turn/`, …). Move the entire directory in `data/` directory before running the SLURM scripts:
+
+```bash
+mv -r dataset_tmp $SCRATCH/Magnet/experiments/artifact-3/lambda/data/
+```
+
+
 The load trace is `data/windows_summary-constant.csv` (constant 300 req/s).
 
 ## Workflow - Common Server Setup

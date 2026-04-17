@@ -38,8 +38,7 @@ python3 scripts/generate-conv-trace.py --csv-dataset workload.csv --chat-dataset
 This produces `trace_conversational.json`, which is the trace used in this experiment. Move it to the `data/` directory before running the SLURM scripts:
 
 ```bash
-mkdir -p data
-mv trace_conversational.json data/
+mv trace_conversational.json $SCRATCH/Magnet/experiments/artifact-2/routing-strategies/data/
 ```
 
 ## Workflow - Serverless
