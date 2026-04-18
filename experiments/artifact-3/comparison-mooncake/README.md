@@ -21,19 +21,18 @@ This artifact provides guidelines to reproduce the comparison presented in Secti
 
 ## Workflow - Dataset Generation
 
-Go to [datasets/mooncake](../../../datasets/mooncake/README.md) and follow the instructions to produce `processed_toolagent_trace.csv`.
-
-Alternatively, run directly from the `benchmark/multiturn-mooncake/` directory of the Usagi repository:
+Go to [datasets/mooncake](../../../datasets/mooncake/README.md) and run:
 
 ```bash
-./gen_dataset.sh
+cd ../../../datasets/mooncake
+bash gen_dataset.sh
 ```
 
 This downloads the tokenizer for `openai/gpt-oss-20b` and runs `process_dataset.py` to produce `processed_toolagent_trace.csv`, which is the dataset used in this experiment. Move it to the `data/` directory before running the SLURM scripts:
 
 ```bash
-mkdir -p data/
-mv processed_toolagent_trace.csv data/
+mkdir -p ../../experiments/artifact-3/comparison-mooncake/data/
+mv processed_toolagent_trace.csv ../../experiments/artifact-3/comparison-mooncake/data/
 ```
 
 
