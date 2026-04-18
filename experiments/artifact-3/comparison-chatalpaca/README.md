@@ -24,24 +24,25 @@ This artifact provides guidelines to reproduce the comparison presented in Secti
 
 ## Workflow - Trace Generation
 
-First, generate the base Servegen trace. Go to [datasets/servegen](../../../datasets/servegen/README.md) and run:
+First, download the ChatAlpaca dataset as described in [datasets/chatalpaca/README.md](../../../datasets/chatalpaca/README.md):
 
 ```bash
-cd ../../../datasets/servegen
+cd ../../../datasets/chatalpaca
+wget https://raw.githubusercontent.com/icip-cas/ChatAlpaca/refs/heads/main/data/chatalpaca-20k.json
+```
+
+Then, generate the base Servegen trace. Go to [datasets/servegen](../../../datasets/servegen/README.md) and run:
+
+```bash
+cd ../servegen
 ./generate-trace.py --maximum-rate 300 --model m-mid --windows-output windows_summary.csv
 ```
 
-Among the output files, identify the one named `workload.csv`. Move it to the `comparison-chatalpaca/` directory:
-
-```bash
-mv workload.csv ../../experiments/artifact-3/comparison-chatalpaca/
-```
-
-Then go back to the `comparison-chatalpaca/` directory and convert it to the replay trace format using [scripts/generate-conv-trace.py](scripts/generate-conv-trace.py):
+Then go back to the `comparison-chatalpaca/` directory and convert the trace to the replay format using [scripts/generate-conv-trace.py](scripts/generate-conv-trace.py):
 
 ```bash
 cd ../../experiments/artifact-3/comparison-chatalpaca
-python3 scripts/generate-conv-trace.py --csv-dataset workload.csv --chat-dataset chatalpaca-20k.json --time-range 10:03-10:09
+python3 scripts/generate-conv-trace.py --csv-dataset ../../../datasets/servegen/workload.csv --chat-dataset ../../../datasets/chatalpaca/chatalpaca-20k.json --time-range 10:03-10:09
 ```
 
 This produces `trace_conversational.json`, which is the trace used in this experiment. Move it to the `data/` directory before running the SLURM scripts:

@@ -27,17 +27,11 @@ cd ../../../datasets/servegen
 ./generate-trace.py --maximum-rate 100 --model m-mid --windows-output windows_summary.csv
 ```
 
-Among the output files, identify the one named `workload.csv`. Move it to the `trace-replay/` directory:
-
-```bash
-mv workload.csv ../../experiments/artifact-1/trace-replay/
-```
-
-Then go back to the `trace-replay/` directory and convert it to the replay trace format using [scripts/generate-conv-trace.py](scripts/generate-conv-trace.py):
+Then go back to the `trace-replay/` directory and convert the trace to the replay format using [scripts/generate-conv-trace.py](scripts/generate-conv-trace.py):
 
 ```bash
 cd ../../experiments/artifact-1/trace-replay
-python3 scripts/generate-conv-trace.py --dataset workload.csv --time-range 18:00-22:00
+python3 scripts/generate-conv-trace.py --dataset ../../../datasets/servegen/workload.csv --time-range 18:00-22:00
 ```
 
 This produces `trace.json`, which is the trace used in this experiment. Move it to the `data/` directory inside `trace-replay/` before running the SLURM scripts:
