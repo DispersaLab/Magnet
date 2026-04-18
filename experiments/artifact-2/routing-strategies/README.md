@@ -8,12 +8,12 @@ This artifact provides guidelines to reproduce the experiment presented in Secti
 
 - Usagi (see [docker/Dockerfile.cuda12](docker/Dockerfile.cuda12) or [code/usagi/README.md](../../../code/usagi/README.md))
 - Load Generator (see [code/load-generator/README.md](../../../code/load-generator/README.md))
+- KV-Cache Router (see [code/kv-cache-router/README.md](../../../code/kv-cache-router/README.md))
 - vLLM Router (see [dependencies/vllm-router/README.md](../../../dependencies/vllm-router/README.md))
-- vLLM Router Proxy (see [code/vllm-router-proxy/README.md](../../../code/vllm-router-proxy/README.md))
 
 ## Hardware Requirements
 
-- Up to 7x Compute nodes (1x Load Generator, 4x Serving Instance, 1x Router, 1x Proxy)
+- 6x Compute nodes (1x Load Generator, 4x Serving Instance, 1x Router)
 - At least 1x GPU on the Serving Instance (We used a GH200 for this experiment)
 
 ## Dependencies
@@ -103,25 +103,9 @@ The setup is identical to Serverless. The only difference is the routing policy 
 
 This is the baseline strategy — every request is treated as a cache cold start with no session affinity, so no KV-cache reuse occurs across turns or across requests from the same conversation.
 
-## Workflow - vLLM Router Consistent Hash
+## Workflow - vLLM Router Cache Aware
 
-On each of the 4 **server nodes**, use the same `usagi` flags as in the Serverless workflow, with two additional parameters:
-
-```bash
-usagi \
-  --model "openai/gpt-oss-20b" \
-  --host "0.0.0.0" \
-  --port 8000 \
-  --tensor-parallel-size 1 \
-  --gpu-memory-utilization 0.90 \
-  --dtype bfloat16 \
-  --kv-cache-dtype fp8 \
-  --enable-chunked-prefill \
-  --enable-prefix-caching \
-  --max-num-seqs 256 \
-  --metrics \
-  --metrics-dir "${RESULTS_DIR}/metrics_${N}/" &
-```
+On each of the 4 **server nodes**, use the same `usagi` setup as in the Serverless workflow.
 
 On the **router node**:
 
@@ -138,24 +122,13 @@ vllm-router \
     "http://${SERVER_IP_2}:${SERVER_PORT}/api" \
     "http://${SERVER_IP_3}:${SERVER_PORT}/api" \
     "http://${SERVER_IP_4}:${SERVER_PORT}/api" \
-  --policy consistent_hash &
+  --policy cache_aware \
+  --cache-threshold 0.5 \
+  --balance-abs-threshold 32 \
+  --balance-rel-threshold 1.1 &
 ```
 
-On the **proxy node**, run `vllm-router-proxy` to provide per-conversation session stickiness:
-
-```bash
-ROUTER_IP="<ip-of-router>"
-PROXY_PORT=8081
-```
-
-```bash
-vllm-router-proxy \
-  --listen "0.0.0.0:${PROXY_PORT}" \
-  --upstream "http://${ROUTER_IP}:${ROUTER_PORT}" \
-  --regex "<\|start\|>user<\|message\|>(?s)(.*?)<\|end\|>" &
-```
-
-On the **client node**, set `SERVER_IP` to the proxy address and `SERVER_PORT` to `8081` in [scripts/run_experiment.sh](scripts/run_experiment.sh), then run from the `routing-strategies/` directory:
+On the **client node**, set `SERVER_IP`, `TRACE_PATH`, and `RESULTS_DIR` in [scripts/run_experiment.sh](scripts/run_experiment.sh), then run from the `routing-strategies/` directory:
 
 ```bash
 ./scripts/run_experiment.sh
@@ -180,7 +153,7 @@ results/
 │   └── run_01/
 │       ├── summary.csv
 │       └── requests.csv
-└── vllm_router_consistent_hash/
+└── vllm_router_cache_aware/
     └── run_01/
         ├── summary.csv
         └── requests.csv

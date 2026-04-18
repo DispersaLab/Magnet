@@ -70,6 +70,8 @@ sbatch --parsable -A a-g200 -p normal scripts/run_job_batch_t125_bs131072.sh
 
 Available scripts follow the pattern `run_job_batch_t<timeout_ms>_bs<max_tokens>.sh`, with timeouts in {50, 125, 250, 500} ms and batch sizes in {65536, 131072, 262144}.
 
+> **Note:** In the paper, we report results for the configuration with batch size **262144** and timeouts **125, 250, 500** ms.
+
 To submit all batching configurations at once:
 
 ```bash

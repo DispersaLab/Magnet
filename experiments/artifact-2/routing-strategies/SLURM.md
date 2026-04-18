@@ -67,20 +67,6 @@ enroot import -x mount \
   podman://vllm-router
 ```
 
-Build the vLLM Router Proxy image:
-
-```bash
-podman build -t vllm-router-proxy \
-  -f code/vllm-router-proxy/docker/Dockerfile \
-  code/vllm-router-proxy/
-```
-
-```bash
-enroot import -x mount \
-  -o $SCRATCH/ce-images/proxy.sqsh \
-  podman://vllm-router-proxy
-```
-
 ## Run
 
 Submit the jobs from the `routing-strategies/` directory.
@@ -97,10 +83,10 @@ For the Always Miss (baseline) routing strategy:
 sbatch --parsable -A a-g200 -p normal scripts/run_job_always_miss_multiturn.sh
 ```
 
-For the vLLM Router Consistent Hash routing strategy:
+For the vLLM Router Cache Aware routing strategy:
 
 ```bash
-sbatch --parsable -A a-g200 -p normal scripts/run_job_kvcache_vllm_router_consistent_hash.sh
+sbatch --parsable -A a-g200 -p normal scripts/run_job_kvcache_vllm_router.sh
 ```
 
 To submit all three strategies at once:

@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=usagi-serverless-benchmark-vllm-router
-#SBATCH --nodes=7
-#SBATCH --ntasks=7
+#SBATCH --nodes=6
+#SBATCH --ntasks=6
 #SBATCH --ntasks-per-node=1
 #SBATCH --cpus-per-task=288
 #SBATCH --gpus-per-task=1
@@ -17,7 +17,7 @@ EXP_DIR="${SCRIPT_DIR}/.."
 
 
 mkdir -p logs
-mkdir -p results/routing_vllm_consistent_hash
+mkdir -p results
 
 NODES=($(scontrol show hostname $SLURM_JOB_NODELIST))
 
@@ -33,27 +33,23 @@ run_experiment() {
     local S4=$4
     local CLIENT=$5
     local ROUTER=$6
-    local PROXY=$7
 
-    local EXP_ID="vllm_router_consistent_hash"
+    local EXP_ID="vllm_router_cache_aware"
     local LOG_SUFFIX="${SLURM_JOB_ID}_${EXP_ID}"
-    local RES_DIR="results/routing_vllm_consistent_hash/job_${SLURM_JOB_ID}/"
+    local RES_DIR="results/${EXP_ID}/job_${SLURM_JOB_ID}/"
     mkdir -p "${RES_DIR}" "${RES_DIR}/metrics_1" "${RES_DIR}/metrics_2" "${RES_DIR}/metrics_3" "${RES_DIR}/metrics_4"
 
-    echo "[$EXP_ID] Setup: Servers=[$S1, $S2, $S3, $S4], Client=$CLIENT, Router=$ROUTER, Proxy=$PROXY"
+    echo "[$EXP_ID] Setup: Servers=[$S1, $S2, $S3, $S4], Client=$CLIENT, Router=$ROUTER"
 
     local IP_1=$(srun --nodes=1 --ntasks=1 -w ${S1} hostname -I | awk '{print $1}')
     local IP_2=$(srun --nodes=1 --ntasks=1 -w ${S2} hostname -I | awk '{print $1}')
     local IP_3=$(srun --nodes=1 --ntasks=1 -w ${S3} hostname -I | awk '{print $1}')
     local IP_4=$(srun --nodes=1 --ntasks=1 -w ${S4} hostname -I | awk '{print $1}')
     local ROUTER_IP=$(srun --nodes=1 --ntasks=1 -w ${ROUTER} hostname -I | awk '{print $1}')
-    local PROXY_IP=$(srun --nodes=1 --ntasks=1 -w ${PROXY} hostname -I | awk '{print $1}')
 
     local SERVER_PORT=8000
     local ROUTER_PORT=8080
-    local PROXY_PORT=8081
     local ROUTER_URL="http://${ROUTER_IP}:${ROUTER_PORT}"
-    local PROXY_URL="http://${PROXY_IP}:${PROXY_PORT}"
 
     echo "[$EXP_ID] Starting Usagi servers..."
 
@@ -80,25 +76,6 @@ run_experiment() {
     echo "[$EXP_ID] Waiting for servers to initialize..."
     sleep 90
 
-    echo "[$EXP_ID] Starting vllm-router on ${ROUTER}..."
-    srun --nodes=1 --ntasks=1 -w ${ROUTER} --output=logs/router_${LOG_SUFFIX}.out --error=logs/router_${LOG_SUFFIX}.err \
-      --environment=${MAGNET_ROOT}/dependencies/vllm-router/docker/vllm-router.toml \
-      vllm-router \
-        --host "0.0.0.0" \
-        --port ${ROUTER_PORT} \
-        --worker-urls "http://${IP_1}:${SERVER_PORT}/api" "http://${IP_2}:${SERVER_PORT}/api" "http://${IP_3}:${SERVER_PORT}/api" "http://${IP_4}:${SERVER_PORT}/api" \
-        --policy consistent_hash &
-    local ROUTER_PID=$!
-
-    echo "[$EXP_ID] Starting session proxy on ${PROXY}..."
-    srun --nodes=1 --ntasks=1 -w ${PROXY} --output=logs/proxy_${LOG_SUFFIX}.out --error=logs/proxy_${LOG_SUFFIX}.err \
-      --environment=${MAGNET_ROOT}/code/vllm-router-proxy/docker/rust.toml \
-      vllm-router-proxy \
-        --listen "0.0.0.0:${PROXY_PORT}" \
-        --upstream "${ROUTER_URL}" \
-        --regex "<\|start\|>user<\|message\|>(?s)(.*?)<\|end\|>" &
-    local PROXY_PID=$!
-
     # Launch GPU monitor on each server node
     echo "[$EXP_ID] Starting GPU monitors..."
     srun --nodes=1 --ntasks=1 -w ${S1} --error=logs/gpu_monitor_1_${LOG_SUFFIX}.err --overlap \
@@ -118,6 +95,19 @@ run_experiment() {
       gpu-monitor 0 > "${RES_DIR}/gpu_metrics_4.csv" &
     local GPU_PID_4=$!
 
+    echo "[$EXP_ID] Starting vllm-router (cache_aware) on ${ROUTER}..."
+    srun --nodes=1 --ntasks=1 -w ${ROUTER} --output=logs/router_${LOG_SUFFIX}.out --error=logs/router_${LOG_SUFFIX}.err \
+      --environment=${MAGNET_ROOT}/dependencies/vllm-router/docker/vllm-router.toml \
+      vllm-router \
+        --host "0.0.0.0" \
+        --port ${ROUTER_PORT} \
+        --worker-urls "http://${IP_1}:${SERVER_PORT}/api" "http://${IP_2}:${SERVER_PORT}/api" "http://${IP_3}:${SERVER_PORT}/api" "http://${IP_4}:${SERVER_PORT}/api" \
+        --policy cache_aware \
+        --cache-threshold 0.5 \
+        --balance-abs-threshold 32 \
+        --balance-rel-threshold 1.1 &
+    local ROUTER_PID=$!
+
     sleep 30
     local MAX_RETRIES=10
     local RETRY_COUNT=0
@@ -136,30 +126,30 @@ run_experiment() {
 
     if [ $READY -eq 0 ]; then
         echo "[$EXP_ID] ERROR: Router failed to start."
-        kill $ROUTER_PID $PROXY_PID $PID_1 $PID_2 $PID_3 $PID_4 2>/dev/null
+        kill $ROUTER_PID $PID_1 $PID_2 $PID_3 $PID_4 2>/dev/null
         return 1
     fi
     echo "[$EXP_ID] Router is ready!"
 
-    echo "[$EXP_ID] Starting benchmark (via proxy ${PROXY_URL})..."
+    echo "[$EXP_ID] Starting benchmark..."
     srun --nodes=1 --ntasks=1 -w ${CLIENT} --output=logs/benchmark_${LOG_SUFFIX}.out --error=logs/benchmark_${LOG_SUFFIX}.err \
       --environment=${MAGNET_ROOT}/code/load-generator/docker/rust.toml \
       load-generator \
         --trace "data/trace_conversational.json" \
-        --url "${PROXY_URL}" \
+        --url "${ROUTER_URL}" \
         --model "openai/gpt-oss-20b" \
         --max-concurrency 1024 \
         --output "${RES_DIR}"
 
     echo "[$EXP_ID] Benchmark completed. Stopping services..."
-    kill $ROUTER_PID $PROXY_PID $PID_1 $PID_2 $PID_3 $PID_4 $GPU_PID_1 $GPU_PID_2 $GPU_PID_3 $GPU_PID_4 2>/dev/null
-    wait $ROUTER_PID $PROXY_PID $PID_1 $PID_2 $PID_3 $PID_4 $GPU_PID_1 $GPU_PID_2 $GPU_PID_3 $GPU_PID_4 2>/dev/null
+    kill $ROUTER_PID $PID_1 $PID_2 $PID_3 $PID_4 $GPU_PID_1 $GPU_PID_2 $GPU_PID_3 $GPU_PID_4 2>/dev/null
+    wait $ROUTER_PID $PID_1 $PID_2 $PID_3 $PID_4 $GPU_PID_1 $GPU_PID_2 $GPU_PID_3 $GPU_PID_4 2>/dev/null
     echo "[$EXP_ID] Done."
 }
 
-run_experiment ${NODES[0]} ${NODES[1]} ${NODES[2]} ${NODES[3]} ${NODES[4]} ${NODES[5]} ${NODES[6]}
+run_experiment ${NODES[0]} ${NODES[1]} ${NODES[2]} ${NODES[3]} ${NODES[4]} ${NODES[5]}
 
 echo "=========================================="
 echo "Experiment completed!"
-echo "Check results in: results/ServeGenTrace-KV-cache/gh200/vllm-router/vllm_router_consistent_hash/job_${SLURM_JOB_ID}/"
+echo "Check results in: results/vllm_router_cache_aware/job_${SLURM_JOB_ID}/"
 echo "=========================================="
