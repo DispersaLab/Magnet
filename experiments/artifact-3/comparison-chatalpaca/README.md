@@ -48,6 +48,7 @@ python3 scripts/generate-conv-trace.py --csv-dataset ../../../datasets/servegen/
 This produces `trace_conversational.json`, which is the trace used in this experiment. Move it to the `data/` directory before running the SLURM scripts:
 
 ```bash
+mkdir -p data/
 mv trace_conversational.json data/
 ```
 

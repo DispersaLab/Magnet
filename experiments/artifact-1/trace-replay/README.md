@@ -37,6 +37,7 @@ python3 scripts/generate-conv-trace.py --dataset ../../../datasets/servegen/work
 This produces `trace.json`, which is the trace used in this experiment. Move it to the `data/` directory inside `trace-replay/` before running the SLURM scripts:
 
 ```bash
+mkdir -p data/
 mv trace.json data/
 ```
 
