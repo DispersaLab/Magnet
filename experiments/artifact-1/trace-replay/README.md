@@ -23,19 +23,27 @@ This artifact provides guidelines to reproduce the experiment presented in Secti
 First, generate the base Servegen trace. Go to [datasets/servegen-m-mid](../../../datasets/servegen/README.md) and run:
 
 ```bash
+cd ../../../datasets/servegen
 ./generate-trace.py --maximum-rate 100 --model m-mid --windows-output windows_summary.csv
 ```
 
-Among the output files, identify the one named `workload.csv`. Then convert it to the replay trace format using [scripts/generate-conv-trace.py](scripts/generate-conv-trace.py):
+Among the output files, identify the one named `workload.csv`. Move it to the `trace-replay/` directory:
 
 ```bash
+mv workload.csv ../../experiments/artifact-1/trace-replay/
+```
+
+Then go back to the `trace-replay/` directory and convert it to the replay trace format using [scripts/generate-conv-trace.py](scripts/generate-conv-trace.py):
+
+```bash
+cd ../../experiments/artifact-1/trace-replay
 python3 scripts/generate-conv-trace.py --dataset workload.csv --time-range 18:00-22:00
 ```
 
 This produces `trace.json`, which is the trace used in this experiment. Move it to the `data/` directory inside `trace-replay/` before running the SLURM scripts:
 
 ```bash
-mv trace.json $SCRATCH/Magnet/experiments/artifact-1/trace-replay/data/trace.json
+mv trace.json data/
 ```
 
 Alternatively, edit the `TRACE_PATH` variable at the top of each script to point to the actual location of the file.

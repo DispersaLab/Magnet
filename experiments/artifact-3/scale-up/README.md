@@ -25,19 +25,27 @@ This artifact provides guidelines to reproduce the scaling experiment presented 
 First, generate the base Servegen trace. Go to [datasets/servegen](../../../datasets/servegen/README.md) and run:
 
 ```bash
+cd ../../../datasets/servegen
 ./generate-trace.py --maximum-rate 300 --model m-mid --windows-output windows_summary.csv
 ```
 
-Among the output files, identify the one named `workload.csv`. Then convert it to the replay trace format using [scripts/generate-conv-trace.py](scripts/generate-conv-trace.py):
+Among the output files, identify the one named `workload.csv`. Move it to the `scale-up/` directory:
 
 ```bash
+mv workload.csv ../../experiments/artifact-3/scale-up/
+```
+
+Then go back to the `scale-up/` directory and convert it to the replay trace format using [scripts/generate-conv-trace.py](scripts/generate-conv-trace.py):
+
+```bash
+cd ../../experiments/artifact-3/scale-up
 python3 scripts/generate-conv-trace.py --csv-dataset workload.csv --chat-dataset chatalpaca-20k.json --time-range 10:03-10:09
 ```
 
-This produces `trace_conversational.json`, which is the trace used in this experiment.  Move it to the `data/` directory before running the SLURM scripts:
+This produces `trace_conversational.json`, which is the trace used in this experiment. Move it to the `data/` directory before running the SLURM scripts:
 
 ```bash
-mv trace_conversational.json $SCRATCH/Magnet/experiments/artifact-3/scale-up/data/
+mv trace_conversational.json data/
 ```
 
 

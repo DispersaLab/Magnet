@@ -181,7 +181,7 @@ def main():
                 "prompt": prompt,
                 "generated_tokens": gen_tokens,
             }
-        }))
+        })
         
     with open(args.output, 'w', encoding='utf-8') as f:
         json.dump(output, f, ensure_ascii=False, indent=2)
