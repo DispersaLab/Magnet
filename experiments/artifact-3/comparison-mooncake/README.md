@@ -32,7 +32,8 @@ Alternatively, run directly from the `benchmark/multiturn-mooncake/` directory o
 This downloads the tokenizer for `openai/gpt-oss-20b` and runs `process_dataset.py` to produce `processed_toolagent_trace.csv`, which is the dataset used in this experiment. Move it to the `data/` directory before running the SLURM scripts:
 
 ```bash
-mv processed_toolagent_trace.csv $SCRATCH/Magnet/experiments/artifact-3/comparison-mooncake/data/
+mkdir -p data/
+mv processed_toolagent_trace.csv data/
 ```
 
 
