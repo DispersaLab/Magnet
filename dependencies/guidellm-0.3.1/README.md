@@ -1,6 +1,8 @@
 # GuideLLM
 
-GuideLLM v0.3.1 is used as the benchmarking tool across the experiments in this paper that require measuring LLM serving performance.
+GuideLLM v0.3.1 is used as the benchmarking tool for experiments that rely on conversational CSV datasets (Artifact 3 — Mooncake, Ablation, Lambda).
+
+> **Note:** Two versions of GuideLLM are included in this artifact. v0.5.2 introduced breaking changes to the conversational CSV dataset format and is not compatible with these experiments. Use [GuideLLM v0.5.2](../guidellm/README.md) for experiments with synthetic Poisson workloads (Artifact 1 — Poisson Generation, Scaling).
 
 ## Installation
 
