@@ -14,8 +14,8 @@ apt-get update && apt-get install -y python3 python3-pip python3.12-venv python3
 **Python environment**:
 
 ```bash
-python3 -m venv /opt/venv
-source /opt/venv/bin/activate
+python3 -m venv venv
+source venv/bin/activate
 pip install --upgrade pip
 ```
 
@@ -23,7 +23,6 @@ pip install --upgrade pip
 
 ```bash
 pip install guidellm==0.3.1
-pip install pandas
 ```
 
 ## Docker
