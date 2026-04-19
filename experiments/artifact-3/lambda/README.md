@@ -24,6 +24,7 @@ This artifact provides guidelines to reproduce the load-penalty (λ) sensitivity
 Go to [datasets/chatalpaca](../../../datasets/chatalpaca/README.md) and follow the instructions to download `chatalpaca-20k.json`, then run `generate_conversation.py` from the `datasets/chatalpaca/` directory:
 
 ```bash
+cd ../../../datasets/chatalpaca
 python generate_conversation.py \
   --model openai/gpt-oss-20b \
   --input-file chatalpaca-20k.json \

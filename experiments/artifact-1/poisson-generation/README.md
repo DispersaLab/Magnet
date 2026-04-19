@@ -23,6 +23,7 @@ This artifact provides guidelines to reproduce the experiment presented in Secti
 To generate the trace used in this experiments, go to [datasets/servegen](../../../datasets/servegen/README.md) and run the following command:
 
 ```bash
+cd ../../../datasets/servegen
 ./generate-trace.py --maximum-rate 100  --model m-mid --windows-output windows_summary.csv
 ```
 
