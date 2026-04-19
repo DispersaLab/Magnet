@@ -11,9 +11,8 @@
 #SBATCH --output=logs/usagi_bench_vllm_router_%j.out
 #SBATCH --error=logs/usagi_bench_vllm_router_%j.err
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MAGNET_ROOT="$(cd "${SCRIPT_DIR}/../../../.." && pwd)"
-EXP_DIR="${SCRIPT_DIR}/.."
+EXP_DIR="${SLURM_SUBMIT_DIR}"
+MAGNET_ROOT="$(cd "${EXP_DIR}/../../.." && pwd)"
 
 
 mkdir -p logs

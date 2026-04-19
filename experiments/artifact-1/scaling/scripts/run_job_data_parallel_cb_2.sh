@@ -11,9 +11,8 @@
 #SBATCH --output=logs/usagi_bench_%j.out
 #SBATCH --error=logs/usagi_bench_%j.err
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MAGNET_ROOT="$(cd "${SCRIPT_DIR}/../../../.." && pwd)"
-EXP_DIR="${SCRIPT_DIR}/.."
+EXP_DIR="${SLURM_SUBMIT_DIR}"
+MAGNET_ROOT="$(cd "${EXP_DIR}/../../.." && pwd)"
 
 
 PARALLELISM=2  # Adjust this value based on the desired level of parallelism
