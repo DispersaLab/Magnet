@@ -4,11 +4,11 @@
 
 <p align="center">
   <a href="https://github.com/DispersaLab/Magnet/actions/workflows/rust.yml">
-    <img alt="Build" src="https://img.shields.io/github/actions/workflow/status/DispersaLab/Magnet/rust.yml?style=for-the-badge">
+    <img alt="Build" src="https://github.com/DispersaLab/Magnet/actions/workflows/rust.yml/badge.svg">
   </a>
 
   <a href="https://codecov.io/gh/DispersaLab/Magnet">
-    <img alt="Codecov" src="https://img.shields.io/codecov/c/github/DispersaLab/Magnet?style=for-the-badge">
+    <img alt="Codecov" src="https://codecov.io/gh/DispersaLab/Magnet/graph/badge.svg?token=BWCL3NTTBW"/>
   </a>
 </p>
 
