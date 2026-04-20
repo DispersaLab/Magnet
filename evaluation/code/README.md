@@ -4,10 +4,6 @@ This directory contains the source code for all components used in the experimen
 
 ## Components
 
-### `scheduler/` — Magnet
-
-The core contribution of the paper. Magnet is a scheduling framework for serverless LLM inference built on two independent primitives: a **hybrid push-and-pull scheduling model** that maximises continuous resource utilisation, and a **pluggable cache-affinity routing abstraction** that enables fine-grained, state-aware request placement to maximise KV-cache reuse across multi-turn workloads.
-
 ### `usagi/`
 
 An inference server wrapping [vLLM](https://github.com/vllm-project/vllm). Usagi extends vLLM with support for multiple batching strategies (continuous batching via `vllm-async`, synchronous batching via `vllm-sync-batch`) and exposes KV-cache events over a ZeroMQ endpoint so that Magnet can perform cache-affinity routing. It was used to simulate serverless function instances in our experimental setup.
