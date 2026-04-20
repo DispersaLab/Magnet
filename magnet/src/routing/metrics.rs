@@ -195,3 +195,151 @@ where
         poll
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use tokio_stream::StreamExt;
+
+    fn make_collector(dir_name: &str) -> (Arc<MetricsCollector>, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(dir_name);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let collector = Arc::new(MetricsCollector::new(&dir).unwrap());
+        (collector, dir)
+    }
+
+    fn read_csv(dir: &std::path::Path) -> String {
+        let entry = std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .find(|e| {
+                e.file_name()
+                    .to_str()
+                    .unwrap_or("")
+                    .starts_with("scheduler_metrics_")
+            })
+            .expect("metrics file not found");
+        std::fs::read_to_string(entry.path()).unwrap()
+    }
+
+    fn make_ctx(collector: Arc<MetricsCollector>) -> MetricsContext {
+        MetricsContext {
+            collector,
+            request_id: "req-1".to_owned(),
+            instance_id: 0,
+            instance_addr: "10.0.0.1:8000".to_owned(),
+            timestamp_unix_ms: 0,
+            start: Instant::now(),
+        }
+    }
+
+    #[test]
+    fn collector_creates_file_with_header() {
+        let (collector, dir) = make_collector("magnet_metrics_header");
+        drop(collector);
+        let content = read_csv(&dir);
+        assert_eq!(
+            content.lines().next().unwrap(),
+            "request_id,instance_id,instance_addr,timestamp_unix_ms,ttft_ms,latency_ms"
+        );
+    }
+
+    #[test]
+    fn collector_record_appends_formatted_row() {
+        let (collector, dir) = make_collector("magnet_metrics_row");
+        collector.record(MetricsRecord {
+            request_id: "req-xyz".to_owned(),
+            instance_id: 3,
+            instance_addr: "192.168.0.1:8080".to_owned(),
+            timestamp_unix_ms: 1_000_000,
+            ttft_ms: 12.345,
+            latency_ms: 99.999,
+        });
+        drop(collector);
+        let content = read_csv(&dir);
+        assert!(content.contains("req-xyz,3,192.168.0.1:8080,1000000,12.345,99.999"));
+    }
+
+    #[tokio::test]
+    async fn stream_no_ctx_passes_through() {
+        let (collector, dir) = make_collector("magnet_metrics_norecord");
+        let inner =
+            tokio_stream::iter(vec![Ok::<Bytes, std::io::Error>(Bytes::from("hello"))]);
+        let mut stream = MetricsStream::new(inner, None);
+        assert_eq!(
+            stream.next().await.unwrap().unwrap(),
+            Bytes::from("hello")
+        );
+        assert!(stream.next().await.is_none());
+        drop(stream);
+        drop(collector);
+        // No data row written — only the header.
+        let content = read_csv(&dir);
+        assert_eq!(content.lines().count(), 1);
+    }
+
+    #[tokio::test]
+    async fn stream_records_row_on_exhaustion() {
+        let (collector, dir) = make_collector("magnet_metrics_exhaust");
+        let ctx = make_ctx(Arc::clone(&collector));
+        let inner =
+            tokio_stream::iter(vec![Ok::<Bytes, std::io::Error>(Bytes::from("chunk"))]);
+        let mut stream = MetricsStream::new(inner, Some(ctx));
+        stream.next().await; // data chunk
+        stream.next().await; // Poll::Ready(None) → record_now
+        drop(stream);
+        drop(collector); // flushes BufWriter
+        let csv = read_csv(&dir);
+        let lines: Vec<&str> = csv.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert!(lines[1].starts_with("req-1,"));
+    }
+
+    #[tokio::test]
+    async fn stream_records_row_on_drop() {
+        let (collector, dir) = make_collector("magnet_metrics_drop");
+        let ctx = make_ctx(Arc::clone(&collector));
+        let inner = tokio_stream::iter(vec![
+            Ok::<Bytes, std::io::Error>(Bytes::from("a")),
+            Ok(Bytes::from("b")),
+        ]);
+        let mut stream = MetricsStream::new(inner, Some(ctx));
+        stream.next().await; // consume one chunk, stream not exhausted
+        drop(stream); // Drop impl fires record_now
+        drop(collector);
+        let content = read_csv(&dir);
+        assert_eq!(content.lines().count(), 2); // header + one data row
+    }
+
+    #[tokio::test]
+    async fn stream_does_not_double_record() {
+        let (collector, dir) = make_collector("magnet_metrics_double");
+        let ctx = make_ctx(Arc::clone(&collector));
+        let inner =
+            tokio_stream::iter(vec![Ok::<Bytes, std::io::Error>(Bytes::from("x"))]);
+        let mut stream = MetricsStream::new(inner, Some(ctx));
+        stream.next().await;
+        stream.next().await; // Poll::Ready(None) → record_now, sets done=true
+        drop(stream); // Drop → record_now is a no-op (done=true)
+        drop(collector);
+        let content = read_csv(&dir);
+        assert_eq!(content.lines().count(), 2); // exactly one data row, not two
+    }
+
+    #[tokio::test]
+    async fn stream_ttft_not_set_on_empty_chunk() {
+        let (collector, _dir) = make_collector("magnet_metrics_empty_chunk");
+        let ctx = make_ctx(Arc::clone(&collector));
+        let inner = tokio_stream::iter(vec![
+            Ok::<Bytes, std::io::Error>(Bytes::new()), // empty → must not trigger TTFT
+            Ok(Bytes::from("data")),
+        ]);
+        let mut stream = MetricsStream::new(inner, Some(ctx));
+        stream.next().await;
+        assert!(stream.state.ttft_ms.is_none());
+        stream.next().await; // real bytes → TTFT recorded
+        assert!(stream.state.ttft_ms.is_some());
+    }
+}

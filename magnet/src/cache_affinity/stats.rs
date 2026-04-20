@@ -191,3 +191,87 @@ impl KVCacheStats {
         info!("    cleared (bulk): {}", n_cleared);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::Ordering;
+
+    use super::*;
+
+    fn stats() -> KVCacheStats {
+        KVCacheStats::new(None, 0)
+    }
+
+    #[test]
+    fn on_stored_increments_counter() {
+        let s = stats();
+        s.on_stored(3);
+        s.on_stored(7);
+        assert_eq!(s.stored.load(Ordering::Relaxed), 10);
+    }
+
+    #[tokio::test]
+    async fn on_removed_updates_counters_and_records() {
+        let s = stats();
+        s.on_removed(0xDEAD, 1.5).await;
+        s.on_removed(0xBEEF, 2.0).await;
+
+        assert_eq!(s.removed.load(Ordering::Relaxed), 2);
+        assert_eq!(s.lifetimes_collected.load(Ordering::Relaxed), 2);
+
+        let records = s.lifetime_records.lock().await;
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].block_hash, 0xDEAD);
+        assert_eq!(records[0].lifetime_seconds, 1.5);
+        assert_eq!(records[0].eviction, EvictionKind::Removed);
+        assert_eq!(records[1].block_hash, 0xBEEF);
+        assert_eq!(records[1].eviction, EvictionKind::Removed);
+    }
+
+    #[tokio::test]
+    async fn on_cleared_updates_counters_and_records() {
+        let s = stats();
+        let items = vec![(0xAAu64, 0.5), (0xBBu64, 1.0), (0xCCu64, 2.0)];
+        s.on_cleared(items.into_iter()).await;
+
+        assert_eq!(s.cleared.load(Ordering::Relaxed), 1);
+        assert_eq!(s.lifetimes_collected.load(Ordering::Relaxed), 3);
+
+        let records = s.lifetime_records.lock().await;
+        assert_eq!(records.len(), 3);
+        assert!(records.iter().all(|r| r.eviction == EvictionKind::Cleared));
+        assert_eq!(records[0].block_hash, 0xAA);
+        assert_eq!(records[2].lifetime_seconds, 2.0);
+    }
+
+    #[tokio::test]
+    async fn on_cleared_empty_iterator_increments_only_cleared() {
+        let s = stats();
+        s.on_cleared(std::iter::empty()).await;
+
+        assert_eq!(s.cleared.load(Ordering::Relaxed), 1);
+        assert_eq!(s.lifetimes_collected.load(Ordering::Relaxed), 0);
+        assert!(s.lifetime_records.lock().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn mixed_operations_totals_are_consistent() {
+        let s = stats();
+        s.on_stored(5);
+        s.on_removed(1, 0.1).await;
+        s.on_removed(2, 0.2).await;
+        s.on_cleared(vec![(3u64, 0.3), (4u64, 0.4)].into_iter()).await;
+
+        assert_eq!(s.stored.load(Ordering::Relaxed), 5);
+        assert_eq!(s.removed.load(Ordering::Relaxed), 2);
+        assert_eq!(s.cleared.load(Ordering::Relaxed), 1);
+        assert_eq!(s.lifetimes_collected.load(Ordering::Relaxed), 4);
+
+        let records = s.lifetime_records.lock().await;
+        assert_eq!(records.len(), 4);
+        let n_removed = records.iter().filter(|r| r.eviction == EvictionKind::Removed).count();
+        let n_cleared = records.iter().filter(|r| r.eviction == EvictionKind::Cleared).count();
+        assert_eq!(n_removed, 2);
+        assert_eq!(n_cleared, 2);
+    }
+}

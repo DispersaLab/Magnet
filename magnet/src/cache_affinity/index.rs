@@ -282,6 +282,54 @@ mod tests {
     use crate::utils::hasher::BlockHashComputer;
     use crate::utils::tokenizer::HuggingFaceTokenizer;
 
+    /// Returns an `Inner` with a WordLevel tokenizer: "hello"→1, "world"→2.
+    /// Use this when tests need the tokenizer to actually emit token ids.
+    fn make_inner_word_level(block_size: usize) -> Inner {
+        let hf = HfTokenizer::from_str(
+            r#"{
+            "version": "1.0",
+            "truncation": null, "padding": null,
+            "added_tokens": [],
+            "normalizer": null,
+            "pre_tokenizer": {"type": "Whitespace"},
+            "post_processor": null, "decoder": null,
+            "model": {
+                "type": "WordLevel",
+                "vocab": {"[UNK]": 0, "hello": 1, "world": 2, "foo": 3, "bar": 4},
+                "unk_token": "[UNK]"
+            }
+        }"#,
+        )
+        .unwrap();
+        Inner {
+            tokenizer: HuggingFaceTokenizer::from_tokenizer(hf),
+            computer: BlockHashComputer::new(block_size, "42"),
+            instances: Vec::new(),
+            next_id: 0,
+        }
+    }
+
+    fn write_minimal_tokenizer_json(dir: &std::path::Path) {
+        let json = r#"{
+            "version": "1.0",
+            "truncation": null, "padding": null,
+            "added_tokens": [],
+            "normalizer": null,
+            "pre_tokenizer": {"type": "Whitespace"},
+            "post_processor": null, "decoder": null,
+            "model": {
+                "type": "BPE",
+                "dropout": null, "unk_token": null,
+                "continuing_subword_prefix": null,
+                "end_of_word_suffix": null,
+                "fuse_unk": false, "byte_fallback": false,
+                "vocab": {"hello": 0, "world": 1, "foo": 2, "bar": 3},
+                "merges": []
+            }
+        }"#;
+        std::fs::write(dir.join("tokenizer.json"), json).unwrap();
+    }
+
     /// Build a minimal Inner directly (bypasses async constructor and network).
     fn make_inner(block_size: usize) -> Inner {
         let hf = HfTokenizer::from_str(
@@ -311,31 +359,6 @@ mod tests {
             instances: Vec::new(),
             next_id: 0,
         }
-    }
-
-    #[test]
-    fn no_instances_returns_error() {
-        let inner = make_inner(2);
-        // Simulate what cache_scores does without async
-        assert!(inner.instances.is_empty());
-    }
-
-    #[test]
-    fn score_empty_when_no_blocks_cached() {
-        let inner = make_inner(1);
-
-        // Tokenise a 2-token prompt → 2 blocks of size 1
-        let tokens = vec![0u32, 1u32];
-        let hashes = inner.computer.compute(None, &tokens, &ExtraKeys::None);
-        assert_eq!(hashes.len(), 2);
-
-        // Empty block map → score 0
-        let blocks: Arc<DashMap<u64, BlockEntry>> = Arc::new(DashMap::new());
-        let score = hashes
-            .iter()
-            .take_while(|bh| blocks.contains_key(&bh.to_u64()))
-            .count();
-        assert_eq!(score, 0);
     }
 
     #[test]
@@ -369,34 +392,6 @@ mod tests {
     }
 
     #[test]
-    fn score_full_match() {
-        let inner = make_inner(1);
-
-        let tokens = vec![0u32, 1u32];
-        let hashes = inner.computer.compute(None, &tokens, &ExtraKeys::None);
-
-        let blocks: Arc<DashMap<u64, BlockEntry>> = Arc::new(DashMap::new());
-        for bh in &hashes {
-            blocks.insert(
-                bh.to_u64(),
-                BlockEntry {
-                    timestamp: 0.0,
-                    block_size: 1,
-                    parent_block_hash: None,
-                    lora_id: None,
-                    token_ids: vec![0],
-                },
-            );
-        }
-
-        let score = hashes
-            .iter()
-            .take_while(|bh| blocks.contains_key(&bh.to_u64()))
-            .count();
-        assert_eq!(score, hashes.len());
-    }
-
-    #[test]
     fn scores_sorted_descending() {
         // Two fake entries, manually craft scores
         let mut scores = vec![
@@ -420,5 +415,157 @@ mod tests {
         assert_eq!(scores[0].score, 7);
         assert_eq!(scores[1].score, 3);
         assert_eq!(scores[2].score, 1);
+    }
+
+    #[tokio::test]
+    async fn new_from_local_dir() {
+        let dir = std::env::temp_dir().join("magnet_ci_new");
+        std::fs::create_dir_all(&dir).unwrap();
+        write_minimal_tokenizer_json(&dir);
+        let result = CacheIndex::new(dir.to_str().unwrap(), 16, "42").await;
+        assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn only_tokenizer_from_local_dir() {
+        let dir = std::env::temp_dir().join("magnet_ci_only_tok");
+        std::fs::create_dir_all(&dir).unwrap();
+        write_minimal_tokenizer_json(&dir);
+        let result = CacheIndex::only_tokenizer(dir.to_str().unwrap()).await;
+        assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn count_tokens_returns_nonzero() {
+        let inner = make_inner_word_level(2);
+        let index = CacheIndex(Arc::new(RwLock::new(inner)));
+        let n = index
+            .count_tokens(RequestKind::TextCompletion("hello world"))
+            .await
+            .unwrap();
+        assert_eq!(n, 2);
+    }
+
+    #[tokio::test]
+    async fn cache_scores_no_instances_errors() {
+        let inner = make_inner(2);
+        let index = CacheIndex(Arc::new(RwLock::new(inner)));
+        let result = index
+            .cache_scores(RequestKind::TextCompletion("hello"))
+            .await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn cache_scores_prompt_shorter_than_block_all_zero() {
+        // block_size=100 >> 2-token prompt → hashes empty → all scores 0
+        let mut inner = make_inner(100);
+        let listener = KVCacheListener::new(
+            0,
+            "127.0.0.1".to_owned(),
+            15555,
+            15556,
+            "test".to_owned(),
+            None,
+            None,
+        );
+        let blocks = listener.blocks();
+        inner.instances.push(InstanceEntry {
+            id: 0,
+            ip: "127.0.0.1".to_owned(),
+            listener,
+            blocks,
+        });
+        let index = CacheIndex(Arc::new(RwLock::new(inner)));
+        let (scores, _) = index
+            .cache_scores(RequestKind::TextCompletion("hello world"))
+            .await
+            .unwrap();
+        assert_eq!(scores.len(), 1);
+        assert_eq!(scores[0].score, 0);
+    }
+
+    #[tokio::test]
+    async fn cache_scores_scoring_path() {
+        // WordLevel tokenizer: "hello world" → [1, 2]
+        let mut inner = make_inner_word_level(1);
+        let tokens = vec![1u32, 2u32];
+        let hashes = inner.computer.compute(None, &tokens, &ExtraKeys::None);
+
+        // Instance 0: all blocks cached.
+        let listener0 = KVCacheListener::new(
+            0,
+            "127.0.0.1".to_owned(),
+            0,
+            0,
+            "".to_owned(),
+            None,
+            None,
+        );
+        let blocks0 = listener0.blocks();
+        for bh in &hashes {
+            blocks0.insert(
+                bh.to_u64(),
+                BlockEntry {
+                    timestamp: 0.0,
+                    block_size: 1,
+                    parent_block_hash: None,
+                    lora_id: None,
+                    token_ids: vec![0],
+                },
+            );
+        }
+        inner.instances.push(InstanceEntry {
+            id: 0,
+            ip: "10.0.0.1".to_owned(),
+            listener: listener0,
+            blocks: blocks0,
+        });
+
+        // Instance 1: no blocks.
+        let listener1 = KVCacheListener::new(
+            1,
+            "127.0.0.1".to_owned(),
+            0,
+            0,
+            "".to_owned(),
+            None,
+            None,
+        );
+        let blocks1 = listener1.blocks();
+        inner.instances.push(InstanceEntry {
+            id: 1,
+            ip: "10.0.0.2".to_owned(),
+            listener: listener1,
+            blocks: blocks1,
+        });
+
+        let index = CacheIndex(Arc::new(RwLock::new(inner)));
+        let (scores, total) = index
+            .cache_scores(RequestKind::TextCompletion("hello world"))
+            .await
+            .unwrap();
+
+        assert_eq!(total, 2);
+        assert_eq!(scores[0].instance_id, 0);
+        assert_eq!(scores[0].score, 2);
+        assert_eq!(scores[1].score, 0);
+    }
+
+    #[tokio::test]
+    async fn add_and_remove_instance() {
+        let inner = make_inner(16);
+        let index = CacheIndex(Arc::new(RwLock::new(inner)));
+        let id0 = index
+            .add_instance("127.0.0.1", 25555, 25556, "test", None, None)
+            .await;
+        let id1 = index
+            .add_instance("127.0.0.1", 25557, 25558, "test2", None, None)
+            .await;
+        assert_eq!(id0, 0);
+        assert_eq!(id1, 1);
+        index.remove_instance(id0).await;
+        index.remove_instance(999).await; // no-op: non-existent id
+        index.remove_instance(id1).await;
     }
 }
