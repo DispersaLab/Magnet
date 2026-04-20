@@ -1,5 +1,5 @@
 <p align="center">
-  <img width="325" height="104" src=".github/banner.png">
+  <img alt="Magnet" src=".github/banner.png">
 </p>
 
 <p align="center">
