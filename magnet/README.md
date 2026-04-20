@@ -1,4 +1,4 @@
-# Scheduler — Magnet
+# Magnet - The Scheduler
 
 Magnet is a scheduling framework for serverless LLM inference, written in Rust. It introduces a **hybrid push-and-pull scheduling model** to maximise continuous resource utilisation across serverless instances, and a **pluggable cache-affinity routing abstraction** that routes each request to the instance most likely to hold the relevant KV-cache entries, reducing redundant prefill computation in multi-turn, multi-instance deployments.
 
