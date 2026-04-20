@@ -1,5 +1,8 @@
 # Magnet
 
+[![Rust](https://github.com/DispersaLab/Magnet/actions/workflows/rust.yml/badge.svg)](https://github.com/DispersaLab/Magnet/actions/workflows/rust.yml)
+[![codecov](https://codecov.io/gh/DispersaLab/Magnet/branch/main/graph/badge.svg)](https://codecov.io/gh/DispersaLab/Magnet)
+
 Magnet is a scheduling framework for serverless workloads, written in Rust. It provides a **hybrid push-and-pull scheduling model** and a **pluggable routing abstraction** that can be specialised for different workloads and deployment scenarios.
 
 ## Repository Structure
