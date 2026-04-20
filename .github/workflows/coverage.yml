@@ -6,26 +6,24 @@ jobs:
   test:
     name: coverage
     runs-on: ubuntu-latest
-    container:
-      image: xd009642/tarpaulin:develop-nightly
-      options: --security-opt seccomp=unconfined
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Generate code coverage
-        run: |
-          cargo +nightly tarpaulin --verbose --workspace --timeout 120 --out xml
-        working-directory: magnet
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: llvm-tools-preview
 
-      - name: Workaround for codecov/feedback#263
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@cargo-llvm-cov
+
+      - name: Generate code coverage
+        run: cargo llvm-cov --workspace --lcov --output-path lcov.info
+        working-directory: magnet
 
       - name: Upload coverage report to Codecov
         uses: codecov/codecov-action@v5
         with:
+          files: magnet/lcov.info
           fail_ci_if_error: true
           token: ${{ secrets.CODECOV_TOKEN }}
-        env:
-          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
