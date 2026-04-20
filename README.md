@@ -1,38 +1,27 @@
-# Magnet Artifact
+# Magnet
 
-This repository contains the artifacts accompanying the paper. It is organized into four top-level directories:
+Magnet is a scheduling framework for serverless workloads, written in Rust. It provides a **hybrid push-and-pull scheduling model** and a **pluggable routing abstraction** that can be specialised for different workloads and deployment scenarios.
+
+## Repository Structure
 
 | Directory | Contents |
 | --------- | -------- |
-| [`experiments/`](experiments/) | One subdirectory per artifact, each with scripts and instructions to reproduce the experiments |
-| [`code/`](code/) | Source code for the components used across experiments (Usagi, load generator, KV-cache router, Magnet scheduler) |
-| [`datasets/`](datasets/) | Datasets and trace-generation utilities |
-| [`dependencies/`](dependencies/) | Pinned third-party dependencies (Guidellm, vLLM Router) |
+| [`magnet/`](magnet/) | Magnet scheduler — build this to deploy Magnet |
+| [`evaluation/`](evaluation/) | Paper artifacts: experiments, datasets, dependencies, and evaluation code |
 
-## Artifacts
+## Building
 
-### [Artifact 1 — Batching Strategies for LLM Serving](experiments/artifact-1/README.md)
+```bash
+cd magnet
+cargo build --release
+```
 
-Evaluates continuous batching vs. static batching under synthetic and trace-driven workloads (Section II). Contains three experiments:
+Requires a Rust nightly toolchain (edition 2024).
 
-- [Poisson Generation](experiments/artifact-1/poisson-generation/README.md) — Synthetic workload with time-varying arrival rates from a production trace
-- [Trace Replay](experiments/artifact-1/trace-replay/README.md) — Faithful 1:1 replay of a portion of the Servegen trace
-- [Scaling](experiments/artifact-1/scaling/README.md) — Batching strategy comparison across GPU counts
+## Documentation
 
-### [Artifact 2 — Routing Strategies](experiments/artifact-2/routing-strategies/README.md)
+See [`magnet/README.md`](magnet/README.md) for the complete reference: CLI flags, dispatch modes, routing policies, API endpoints, and architecture overview.
 
-Compares different routing strategies on a multi-turn conversational workload (Section II).
+## Paper Reproduction
 
-### [Artifact 3 — Magnet Evaluation](experiments/artifact-3/README.md)
-
-End-to-end evaluation of Magnet across workloads, routing policies, and configuration sensitivity analyses (Section V). Contains five experiments:
-
-- [Comparison — ChatAlpaca](experiments/artifact-3/comparison-chatalpaca/README.md)
-- [Comparison — Mooncake Tool&Agent](experiments/artifact-3/comparison-mooncake/README.md)
-- [Ablation Study](experiments/artifact-3/ablation/README.md)
-- [Lambda Sensitivity](experiments/artifact-3/lambda/README.md)
-- [Scale-up Scenario](experiments/artifact-3/scale-up/README.md)
-
-## Reproducing on CSCS Clariden.Alps
-
-Each experiment directory contains a `SLURM.md` file with the exact workflow used to run that experiment on CSCS Clariden.Alps. Start from the `README.md` of the experiment you want to reproduce and then follow the workflow presented in the relative `SLURM.md` file.
+See [`evaluation/README.md`](evaluation/README.md) for instructions to reproduce the experiments from the paper.
