@@ -36,7 +36,7 @@ run_experiment() {
     local EXPERIMENT_ID="timeout_${TIMEOUT_VAL}"
     
     # Specific directory for this experiment to avoid overwrites
-    local RES_DIR="results/poisson_generation_sb/job_${SLURM_JOB_ID}/${EXPERIMENT_ID}"
+    local RES_DIR="${EXP_DIR}/results/poisson_generation_sb/job_${SLURM_JOB_ID}/${EXPERIMENT_ID}"
     local LOG_SUFFIX="${SLURM_JOB_ID}_${EXPERIMENT_ID}"
 
     echo "[$EXPERIMENT_ID] Setting up: Server=$SERVER_NODE, Client=$CLIENT_NODE, Timeout=$TIMEOUT_VAL"

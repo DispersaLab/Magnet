@@ -40,7 +40,7 @@ run_experiment() {
     
     local EXP_ID="hybrid_cache_aware_lp_${LOAD_PENALTY}"
     local LOG_SUFFIX="${SLURM_JOB_ID}_${EXP_ID}"
-    local RES_DIR="results/${EXP_ID}/job_${SLURM_JOB_ID}/"
+    local RES_DIR="${EXP_DIR}/results/${EXP_ID}/job_${SLURM_JOB_ID}/"
     mkdir -p "${RES_DIR}"
 
     echo "[$EXP_ID] Setup: Servers=[$S1, $S2, $S3, $S4], Client=$CLIENT, Router=$ROUTER, Load Penalty=$LOAD_PENALTY"
@@ -119,11 +119,11 @@ run_experiment() {
     echo "[$EXP_ID] Starting benchmark..."
     srun --nodes=1 --ntasks=1 -w ${CLIENT} --output=logs/benchmark_${LOG_SUFFIX}.out --error=logs/benchmark_${LOG_SUFFIX}.err \
       --environment=${MAGNET_ROOT}/evaluation/dependencies/guidellm-0.3.1/docker/guidellm.toml \
-      python3 script/run_benchmark_multiturn.py \
+      python3 ${EXP_DIR}/script/run_benchmark_multiturn.py \
         --server "${ROUTER_URL}" \
         --output-dir "${RES_DIR}" \
-        --base-dir "data/dataset_tmp/" \
-        --trace-csv "data/windows_summary-constant.csv"
+        --base-dir "${EXP_DIR}/data/dataset_tmp/" \
+        --trace-csv "${EXP_DIR}/data/windows_summary-constant.csv"
 
     # Step 5: Cleanup
     echo "[$EXP_ID] Benchmark completed. Stopping services..."

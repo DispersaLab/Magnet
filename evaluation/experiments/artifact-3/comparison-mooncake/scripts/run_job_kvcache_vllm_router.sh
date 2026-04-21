@@ -35,7 +35,7 @@ run_experiment() {
 
     local EXP_ID="vllm_router_cache_aware"
     local LOG_SUFFIX="${SLURM_JOB_ID}_${EXP_ID}"
-    local RES_DIR="results/${EXP_ID}/job_${SLURM_JOB_ID}/"
+    local RES_DIR="${EXP_DIR}/results/${EXP_ID}/job_${SLURM_JOB_ID}/"
     mkdir -p "${RES_DIR}"
 
     echo "[$EXP_ID] Setup: Servers=[$S1, $S2, $S3, $S4], Client=$CLIENT, Router=$ROUTER"
@@ -120,7 +120,7 @@ run_experiment() {
         --rate 50 \
         --output-path "${RES_DIR}/window_0.csv" \
         --random-seed 42 \
-        --data "data/processed_toolagent_trace.csv" \
+        --data "${EXP_DIR}/data/processed_toolagent_trace.csv" \
         --data-sampler random \
         --data-args '{"prompt_column": "prompt", "output_tokens_count_column": "output_tokens_count"}'
 

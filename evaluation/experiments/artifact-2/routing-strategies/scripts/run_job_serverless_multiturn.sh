@@ -55,7 +55,7 @@ echo "=========================================="
 ROUTER_URL="http://${ROUTER_IP}:${ROUTER_PORT}/api"
 
 
-RES_DIR="results/routing_serverless/job_${SLURM_JOB_ID}"
+RES_DIR="${EXP_DIR}/results/routing_serverless/job_${SLURM_JOB_ID}"
 mkdir -p "${RES_DIR}/metrics_1" "${RES_DIR}/metrics_2" "${RES_DIR}/metrics_3" "${RES_DIR}/metrics_4"
 
 # Step 1: Launch Usagi servers on all 4 nodes in the background
@@ -155,7 +155,7 @@ sleep 90  # Initial wait for vLLM initialization
 
 # Step 2b: Launch GPU monitor on each server node
 echo "Starting GPU monitors..."
-RES_DIR="results/routing_serverless/job_${SLURM_JOB_ID}"
+RES_DIR="${EXP_DIR}/results/routing_serverless/job_${SLURM_JOB_ID}"
 mkdir -p "${RES_DIR}"
 srun --nodes=1 --ntasks=1 -w ${SERVER_NODE_1} --error=logs/gpu_monitor_1_%j.err --overlap \
   --environment=${EXP_DIR}/docker/usagi-ngc.toml \
@@ -226,7 +226,7 @@ srun --nodes=1 --ntasks=1 -w ${CLIENT_NODE} \
   --error=logs/benchmark_%j.err \
   --environment=${MAGNET_ROOT}/evaluation/code/load-generator/docker/rust.toml \
   load-generator \
-    --trace "data/trace_conversational.json" \
+    --trace "${EXP_DIR}/data/trace_conversational.json" \
     --url "${ROUTER_URL}" \
     --model "openai/gpt-oss-20b" \
     --max-concurrency 1024 \
