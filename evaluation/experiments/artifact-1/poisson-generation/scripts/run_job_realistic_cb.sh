@@ -92,12 +92,12 @@ echo "Starting benchmark on ${CLIENT_NODE}..."
 srun --nodes=1 --ntasks=1 -w ${CLIENT_NODE} \
   --output=logs/benchmark_%j.out \
   --error=logs/benchmark_%j.err \
-  --environment=./../../dependencies/guidellm/docker/guidellm.toml \
+  --environment=${MAGNET_ROOT}/evaluation/dependencies/guidellm/docker/guidellm.toml \
   python3 ${EXP_DIR}/scripts/run_benchmark.py \
     --server "${SERVER_URL}" \
     --output-dir "${EXP_DIR}/results/poisson_generation_cb/job_${SLURM_JOB_ID}/" \
     --type realistic \
-    --dataset ../../datasets/servegen/windows_summary.csv \
+    --dataset "${MAGNET_ROOT}/evaluation/datasets/servegen/windows_summary.csv" \
     --warmup
 
 

@@ -200,7 +200,7 @@ srun --nodes=1 --ntasks=1 -w ${CLIENT_NODE} \
     --server "${ROUTER_URL}" \
     --output-dir "${EXP_DIR}/results/scaling_cb/job_${SLURM_JOB_ID}" \
     --type realistic \
-    --dataset ../../datasets/servegen/windows_summary.csv \
+    --dataset "${MAGNET_ROOT}/evaluation/datasets/servegen/windows_summary.csv" \
     --warmup
 
 
