@@ -94,6 +94,12 @@ For vLLM Router with round-robin policy:
 sbatch --parsable -A a-g200 -p normal scripts/run_job_kvcache_vllm_router-rr.sh
 ```
 
+To submit all strategies at once:
+
+```bash
+scripts/launch_experiments.sh
+```
+
 ## Analyse and Plot the Data
 
 Please refer to the instructions provided in [README.md](README.md).

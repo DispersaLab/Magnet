@@ -52,6 +52,12 @@ sbatch --parsable -A a-g200 -p normal scripts/run_job_realistic_cb.sh
 sbatch --parsable -A a-g200 -p normal scripts/run_job_realistic_sb.sh
 ```
 
+To submit all jobs at once:
+
+```bash
+scripts/launch_experiments.sh
+```
+
 ## Analyse and Plot the Data
 
 Please refer to the instructions provided in [README.md](README.md).

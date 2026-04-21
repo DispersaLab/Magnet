@@ -68,6 +68,12 @@ sbatch --parsable -A a-g200 -p normal scripts/run_job_data_parallel_sb_2.sh
 sbatch --parsable -A a-g200 -p normal scripts/run_job_data_parallel_sb_4.sh
 ```
 
+To submit all jobs at once:
+
+```bash
+scripts/launch_experiments.sh
+```
+
 ## Analyse and Plot the Data
 
 Please refer to the instructions provided in [README.md](README.md).

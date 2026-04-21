@@ -81,6 +81,12 @@ For the Only Push + Least Loaded routing:
 sbatch --parsable -A a-g200 -p normal scripts/run_job_kvcache_listener-small-only-push-ll.sh
 ```
 
+To submit all variants at once:
+
+```bash
+scripts/launch_experiments.sh
+```
+
 ## Analyse and Plot the Data
 
 Please refer to the instructions provided in [README.md](README.md).
