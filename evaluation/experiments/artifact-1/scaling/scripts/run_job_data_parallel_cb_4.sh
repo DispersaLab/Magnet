@@ -12,7 +12,7 @@
 #SBATCH --error=logs/usagi_bench_%j.err
 
 EXP_DIR="${SLURM_SUBMIT_DIR}"
-MAGNET_ROOT="$(cd "${EXP_DIR}/../../.." && pwd)"
+MAGNET_ROOT="$(cd "${EXP_DIR}/../../../../" && pwd)"
 
 
 PARALLELISM=4  # Adjust this value based on the desired level of parallelism
@@ -195,7 +195,7 @@ echo "Starting benchmark on ${CLIENT_NODE}..."
 srun --nodes=1 --ntasks=1 -w ${CLIENT_NODE} \
   --output=logs/benchmark_%j.out \
   --error=logs/benchmark_%j.err \
-  --environment=${MAGNET_ROOT}/dependencies/guidellm/docker/guidellm.toml \
+  --environment=${MAGNET_ROOT}/evaluation/dependencies/guidellm/docker/guidellm.toml \
   python3 scripts/run_benchmark.py \
     --server "${ROUTER_URL}" \
     --output-dir "results/scaling_cb/job_${SLURM_JOB_ID}" \

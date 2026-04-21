@@ -12,7 +12,7 @@
 #SBATCH --error=logs/usagi_bench_hybrid_ll_%j.err
 
 EXP_DIR="${SLURM_SUBMIT_DIR}"
-MAGNET_ROOT="$(cd "${EXP_DIR}/../../.." && pwd)"
+MAGNET_ROOT="$(cd "${EXP_DIR}/../../../../" && pwd)"
 
 
 # Ablation: Hybrid Push and Pull + Least Loaded routing.
@@ -112,14 +112,14 @@ run_experiment() {
 
     echo "[$EXP_ID] Starting benchmark..."
     srun --nodes=1 --ntasks=1 -w ${CLIENT} --output=logs/benchmark_${LOG_SUFFIX}.out --error=logs/benchmark_${LOG_SUFFIX}.err \
-      --environment=${MAGNET_ROOT}/dependencies/guidellm-0.3.1/docker/guidellm.toml \
+      --environment=${MAGNET_ROOT}/evaluation/dependencies/guidellm-0.3.1/docker/guidellm.toml \
       guidellm benchmark \
         --target "${ROUTER_URL}" \
         --rate-type constant \
         --rate 50 \
         --output-path "${RES_DIR}/window_0.csv" \
         --random-seed 42 \
-        --data data/processed_toolagent_trace.csv \
+        --data "data/processed_toolagent_trace.csv" \
         --data-sampler random \
         --data-args '{"prompt_column": "prompt", "output_tokens_count_column": "output_tokens_count"}'
 

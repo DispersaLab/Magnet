@@ -12,7 +12,7 @@
 #SBATCH --error=logs/usagi_bench_multi_%j.err
 
 EXP_DIR="${SLURM_SUBMIT_DIR}"
-MAGNET_ROOT="$(cd "${EXP_DIR}/../../.." && pwd)"
+MAGNET_ROOT="$(cd "${EXP_DIR}/../../../../" && pwd)"
 
 
 # Create logs directory if it doesn't exist

@@ -12,7 +12,7 @@
 #SBATCH --error=logs/usagi_bench_batched_%j.err
 
 EXP_DIR="${SLURM_SUBMIT_DIR}"
-MAGNET_ROOT="$(cd "${EXP_DIR}/../../.." && pwd)"
+MAGNET_ROOT="$(cd "${EXP_DIR}/../../../../" && pwd)"
 
 
 # Create logs directory if it doesn't exist
@@ -118,7 +118,7 @@ run_experiment() {
     # Step 4: Run Benchmark
     echo "[$EXP_ID] Starting benchmark..."
     srun --nodes=1 --ntasks=1 -w ${CLIENT} --output=logs/benchmark_${LOG_SUFFIX}.out --error=logs/benchmark_${LOG_SUFFIX}.err \
-      --environment=${MAGNET_ROOT}/dependencies/guidellm-0.3.1/docker/guidellm.toml \
+      --environment=${MAGNET_ROOT}/evaluation/dependencies/guidellm-0.3.1/docker/guidellm.toml \
       python3 script/run_benchmark_multiturn.py \
         --server "${ROUTER_URL}" \
         --output-dir "${RES_DIR}" \

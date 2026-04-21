@@ -22,4 +22,4 @@ ENGINE="vllm-async"
 STORAGE_PATH="${SCRATCH}/usagi_cache"
 MODEL_NAME="openai/gpt-oss-20b"
 PYTHONHASHSEED="42"
-SCHEDULER_PULL=false
+SCHEDULER_PULL="false"

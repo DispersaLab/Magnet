@@ -12,7 +12,7 @@
 #SBATCH --error=logs/usagi_bench_vllm_router_%j.err
 
 EXP_DIR="${SLURM_SUBMIT_DIR}"
-MAGNET_ROOT="$(cd "${EXP_DIR}/../../.." && pwd)"
+MAGNET_ROOT="$(cd "${EXP_DIR}/../../../../" && pwd)"
 
 
 mkdir -p logs
@@ -96,7 +96,7 @@ run_experiment() {
 
     echo "[$EXP_ID] Starting vllm-router (round_robin) on ${ROUTER}..."
     srun --nodes=1 --ntasks=1 -w ${ROUTER} --output=logs/router_${LOG_SUFFIX}.out --error=logs/router_${LOG_SUFFIX}.err \
-      --environment=${MAGNET_ROOT}/dependencies/vllm-router/docker/vllm-router.toml \
+      --environment=${MAGNET_ROOT}/evaluation/dependencies/vllm-router/docker/vllm-router.toml \
       vllm-router \
         --host "0.0.0.0" \
         --port ${ROUTER_PORT} \
