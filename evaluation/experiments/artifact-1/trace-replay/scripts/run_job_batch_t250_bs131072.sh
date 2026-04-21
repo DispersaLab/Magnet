@@ -24,8 +24,8 @@ CLIENT_NODE=${NODES[1]}
 
 SERVER_IP=$(srun --nodes=1 --ntasks=1 -w ${SERVER_NODE} hostname -I | awk '{print $1}')
 
-RESULTS_DIR="results/trace_replay_t250_bs131072/job_${SLURM_JOB_ID}"
-TRACE_PATH="data/trace.json"
+RESULTS_DIR="${EXP_DIR}/results/trace_replay_t250_bs131072/job_${SLURM_JOB_ID}"
+TRACE_PATH="${EXP_DIR}/data/trace.json"
 
 echo "=========================================="
 echo "Job ID:       $SLURM_JOB_ID"

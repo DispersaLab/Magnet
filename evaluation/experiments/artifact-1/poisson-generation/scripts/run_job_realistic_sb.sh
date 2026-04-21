@@ -17,7 +17,7 @@ MAGNET_ROOT="$(cd "${EXP_DIR}/../../../../" && pwd)"
 
 # Create logs directory if it doesn't exist
 mkdir -p logs
-mkdir -p results/poisson_generation_sb
+mkdir -p "${EXP_DIR}/results/poisson_generation_sb"
 
 # Get the list of allocated nodes
 NODES=($(scontrol show hostname $SLURM_JOB_NODELIST))

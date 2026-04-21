@@ -3,7 +3,7 @@
 # Configuration
 SERVER_IP="127.0.0.1"
 TRACE_PATH="../../../datasets/<trace-file>.json"
-RESULTS_DIR="results/trace_replay/job"
+RESULTS_DIR="${EXP_DIR}/results/trace_replay/job"
 MODEL_NAME="Qwen/Qwen2.5-1.5B"
 
 # Run the experiment

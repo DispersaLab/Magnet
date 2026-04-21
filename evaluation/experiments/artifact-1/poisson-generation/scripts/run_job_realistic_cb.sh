@@ -18,7 +18,7 @@ MAGNET_ROOT="$(cd "${EXP_DIR}/../../../../" && pwd)"
 
 # Create logs directory if it doesn't exist
 mkdir -p logs
-mkdir -p results/poisson_generation_cb
+mkdir -p "${EXP_DIR}/results/poisson_generation_cb"
 
 
 # Get the list of allocated nodes
@@ -58,7 +58,7 @@ srun --nodes=1 --ntasks=1 -w ${SERVER_NODE} \
     --enable-prefix-caching \
     --max-num-batched-tokens 262144 \
     --metrics \
-    --metrics-dir "results/poisson_generation_cb/job_${SLURM_JOB_ID}/" \
+    --metrics-dir "${EXP_DIR}/results/poisson_generation_cb/job_${SLURM_JOB_ID}/" \
     --max-num-seqs 512 &
 
 
@@ -95,7 +95,7 @@ srun --nodes=1 --ntasks=1 -w ${CLIENT_NODE} \
   --environment=./../../dependencies/guidellm/docker/guidellm.toml \
   python3 ${EXP_DIR}/scripts/run_benchmark.py \
     --server "${SERVER_URL}" \
-    --output-dir "results/poisson_generation_cb/job_${SLURM_JOB_ID}/" \
+    --output-dir "${EXP_DIR}/results/poisson_generation_cb/job_${SLURM_JOB_ID}/" \
     --type realistic \
     --dataset ../../datasets/servegen/windows_summary.csv \
     --warmup
