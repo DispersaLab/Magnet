@@ -93,7 +93,7 @@ srun --nodes=1 --ntasks=1 -w ${CLIENT_NODE} \
   --output=logs/benchmark_%j.out \
   --error=logs/benchmark_%j.err \
   --environment=./../../dependencies/guidellm/docker/guidellm.toml \
-  python3 scripts/run_benchmark.py \
+  python3 ${EXP_DIR}/scripts/run_benchmark.py \
     --server "${SERVER_URL}" \
     --output-dir "results/poisson_generation_cb/job_${SLURM_JOB_ID}/" \
     --type realistic \

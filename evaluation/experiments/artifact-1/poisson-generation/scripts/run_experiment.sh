@@ -30,7 +30,7 @@ echo "Server is ready!"
 
 export GUIDELLM__MAX_CONCURRENCY="${GUIDELLM__MAX_CONCURRENCY}"
 
-python3 scripts/run_benchmark.py \
+python3 ${EXP_DIR}/scripts/run_benchmark.py \
     --server "${SERVER_URL}" \
     --output-dir "${OUTPUT_DIR}" \
     --type realistic \

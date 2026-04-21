@@ -101,7 +101,7 @@ run_experiment() {
       --output=logs/benchmark_${LOG_SUFFIX}.out \
       --error=logs/benchmark_${LOG_SUFFIX}.err \
       --environment=./../../dependencies/guidellm/docker/guidellm.toml \
-      python3 scripts/run_benchmark.py \
+      python3 ${EXP_DIR}/scripts/run_benchmark.py \
         --server "${SERVER_URL}" \
         --output-dir "${RES_DIR}" \
         --type realistic \
