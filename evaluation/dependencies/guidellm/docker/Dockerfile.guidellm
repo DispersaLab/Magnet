@@ -11,5 +11,6 @@ ENV PATH="/opt/venv/bin:$PATH"
 RUN pip install --upgrade pip
 
 RUN pip install guidellm==0.5.2
+RUN pip install "transformers<4.45.0"
 RUN pip install pandas
 
