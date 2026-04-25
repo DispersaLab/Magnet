@@ -8,47 +8,14 @@ This directory contains all experiments referenced in the paper, grouped by arti
 
 Evaluates continuous batching vs. static batching under synthetic and trace-driven workloads (Section II).
 
-#### 1. [Poisson Generation](artifact-1/poisson-generation/README.md)
 
-Evaluates continuous and static batching under synthetic Poisson-distributed workloads derived from a real-world trace (Servegen m-mid). The load generator replays 300-second windows with varying arrival rates, modelling a 24-hour demand cycle.
-
-#### 2. [Trace Replay](artifact-1/trace-replay/README.md)
-
-Evaluates batching strategies by replaying 1:1 a portion of the Servegen trace, preserving the original inter-arrival timing and request sizes. Focuses on batch-level dynamics (batch duration, idle time, intra-batch imbalance) in addition to standard latency metrics.
-
-#### 3. [Scaling](artifact-1/scaling/README.md)
-
-Evaluates how continuous and static batching scale with the number of serving instances.
-
-### Artifact 2 — Routing Strategies
-
-#### 1. [Routing Strategies](artifact-2/routing-strategies/README.md)
+### Artifact 2 — [Routing Strategies](artifact-2/routing-strategies/README.md)
 
 Compares different routing strategies on a multi-turn conversational workload (Section II).
 
 ### Artifact 3 — [Evaluation of Magnet](artifact-3/README.md)
 
 End-to-end evaluation of Magnet across workloads, routing policies, and configuration sensitivity analyses (Section V).
-
-#### 1. [Comparison — ChatAlpaca Trace](artifact-3/comparison-chatalpaca/README.md)
-
-Compares Magnet against vLLM Router routing policies on a multi-turn conversational workload (ChatAlpaca), with arrival rates derived from the Servegen m-mid trace.
-
-#### 2. [Comparison — Mooncake Tool&Agent Trace](artifact-3/comparison-mooncake/README.md)
-
-Compares Magnet against vLLM Router routing policies on an agentic workload (Mooncake Tool&Agent trace) under a constant request rate.
-
-#### 3. [Ablation Study](artifact-3/ablation/README.md)
-
-Ablates Magnet's components to isolate the contribution of each design choice on the Mooncake Tool&Agent workload.
-
-#### 4. [Lambda (Load Penalty) Sensitivity](artifact-3/lambda/README.md)
-
-Evaluates Magnet's sensitivity to the load-penalty hyperparameter (λ) on a multi-turn ChatAlpaca workload, holding all other parameters fixed.
-
-#### 5. [Scale-up Scenario](artifact-3/scale-up/README.md)
-
-Evaluates Magnet with dynamic scaling (1 to 4 serving instances) against fixed single-server and fixed four-server deployments under time-varying load.
 
 ## Reproducing Experiments
 
