@@ -77,6 +77,12 @@ Available scripts follow the pattern `run_job_batch_t<timeout_ms>_bs<max_tokens>
 To submit all batching configurations at once:
 
 ```bash
+scripts/launch_experiments_all.sh
+```
+
+To launch the only the ones reported in the paper:
+
+```bash
 scripts/launch_experiments.sh
 ```
 

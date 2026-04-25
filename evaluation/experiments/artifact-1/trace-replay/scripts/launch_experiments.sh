@@ -1,10 +1,11 @@
 #!/bin/sh
 
-# Launch all run_job_*.sh experiments from the trace-replay/ directory
+# Launch all the paper experiments from the trace-replay/ directory
 dir="$(dirname "$0")"
 
-for script in "${dir}"/run_job*.sh; do
-  echo "Launching experiment with ${script}..."
-  sbatch --parsable -A a-g200 -p normal "${script}"
-done
+./run_job_batch_t500_bs262144.sh
 
+./run_job_batch_t250_bs262144.sh
+
+./run_job_batch_t125_bs262144.sh
+  
