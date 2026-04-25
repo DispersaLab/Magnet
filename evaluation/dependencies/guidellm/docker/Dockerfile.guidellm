@@ -23,7 +23,7 @@ RUN python3 -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 RUN pip install --upgrade pip
 
-COPY requirements.lock /constraints.txt
+COPY evaluation/dependencies/guidellm/docker/requirements.lock /constraints.txt
 ENV PIP_CONSTRAINT=/constraints.txt
 
 RUN pip install guidellm==0.5.2
