@@ -154,7 +154,7 @@ build_all_images() {
     dialog --backtitle "$BACKTITLE" \
            --title "Build All Images" \
            --colors \
-           --yesno "$msg" 14 76
+           --yesno "$msg" 20 90
     local rc=$?
     [ $rc -ne 0 ] && { clear; echo "Cancelled."; exit 0; }
 
