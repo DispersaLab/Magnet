@@ -17,7 +17,7 @@ Build the Usagi image:
 
 ```bash
 podman build -t usagi-ngc \
-  -f experiments/artifact-1/scaling/docker/Dockerfile.cuda12 .
+  -f evaluation/experiments/artifact-1/scaling/docker/Dockerfile.cuda12 .
 ```
 
 ```bash
@@ -29,7 +29,7 @@ enroot import -x mount \
 Build the Guidellm image:
 
 ```bash
-podman build -t guidellm -f dependencies/guidellm/docker/Dockerfile.guidellm .
+podman build -t guidellm -f evaluation/dependencies/guidellm/docker/Dockerfile.guidellm .
 ```
 
 ```bash

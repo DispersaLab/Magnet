@@ -17,7 +17,7 @@ Build the Usagi image:
 
 ```bash
 podman build -t usagi-ngc \
-  -f experiments/artifact-1/poisson-generation/docker/Dockerfile.cuda12 .
+  -f evaluation/experiments/artifact-1/poisson-generation/docker/Dockerfile.cuda12 .
 ```
 
 Then export the image to an Enroot squash file:
@@ -31,7 +31,7 @@ enroot import -x mount \
 Then do the same for the Guidellm image:
 
 ```bash
-podman build -t guidellm -f dependencies/guidellm/docker/Dockerfile.guidellm .
+podman build -t guidellm -f evaluation/dependencies/guidellm/docker/Dockerfile.guidellm .
 ```
 
 ```bash

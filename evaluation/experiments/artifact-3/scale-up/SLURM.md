@@ -17,7 +17,7 @@ Build the Usagi image:
 
 ```bash
 podman build -t usagi-ngc \
-  -f experiments/artifact-3/scale-up/docker/Dockerfile.cuda12 .
+  -f evaluation/experiments/artifact-3/scale-up/docker/Dockerfile.cuda12 .
 ```
 
 ```bash

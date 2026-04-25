@@ -17,7 +17,7 @@ Build the Usagi image:
 
 ```bash
 podman build -t usagi-ngc \
-  -f experiments/artifact-2/routing-strategies/docker/Dockerfile.cuda12 .
+  -f evaluation/experiments/artifact-2/routing-strategies/docker/Dockerfile.cuda12 .
 ```
 
 ```bash
@@ -58,7 +58,7 @@ Build the vLLM Router image (clones from GitHub, no local source needed):
 
 ```bash
 podman build -t vllm-router \
-  -f dependencies/vllm-router/docker/Dockerfile .
+  -f evaluation/dependencies/vllm-router/docker/Dockerfile .
 ```
 
 ```bash
