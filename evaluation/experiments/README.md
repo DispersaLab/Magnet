@@ -1,8 +1,6 @@
 # Experiments
 
-This directory contains all experiments referenced in the paper, grouped by artifact. Each experiment directory includes a `README.md` with step-by-step reproduction instructions and a `SLURM.md` with the exact workflow used on CSCS Clariden.Alps.
-
-To submit experiments to SLURM in one shot, use [`launch.sh`](#launching-experiments).
+This directory contains all experiments referenced in the paper, grouped by artifact.
 
 ## Artifact 1 — [Batching Strategies for LLM Serving](artifact-1/README.md)
 
@@ -50,14 +48,15 @@ Evaluates Magnet's sensitivity to the load-penalty hyperparameter (λ) on a mult
 
 Evaluates Magnet with dynamic scaling (1 to 4 serving instances) against fixed single-server and fixed four-server deployments under time-varying load.
 
-## Per-experiment files
+## Reproducing Experiments
 
-Each experiment directory contains:
+### Custom setups
 
-- **`README.md`** — software and hardware requirements, dataset preparation, and step-by-step instructions to reproduce the experiment manually.
-- **`SLURM.md`** — the exact workflow used to run the experiment on CSCS Clariden.Alps.
+Each experiment directory contains a `README.md` with software and hardware requirements, dataset preparation steps, and step-by-step instructions to reproduce the experiment. The `scripts/` directory provides script templates that can be adapted to run the experiment on any compatible environment.
 
-## Launching experiments automatically on CSCS Clariden.Alps
+### CSCS Clariden.Alps
+
+Each experiment directory contains a `SLURM.md` with the exact workflow used to run that experiment on CSCS Clariden.Alps. Start from the `README.md` of the experiment you want to reproduce, then follow the corresponding `SLURM.md`.
 
 [`launch.sh`](launch.sh) provides a TUI (requires `dialog`) to submit any subset of experiments to SLURM in one shot:
 
@@ -68,4 +67,4 @@ Each experiment directory contains:
 **Prerequisites before launching:**
 
 - Docker images for each selected experiment must have been built (see `SLURM.md` of each experiment).
-- Required datasets must be generated for each experiment (see the `README.md` of each experiment for the exact paths expected).
+- Required datasets must be generated for each experiment (see `README.md` of each experiment for the exact paths expected).
