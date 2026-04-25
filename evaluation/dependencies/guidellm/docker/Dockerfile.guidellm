@@ -3,8 +3,6 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN rm -f /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list && \
     for mirror in \
-        "http://mirrors.kernel.org/ubuntu-ports" \
-        "http://ftp.acc.umu.se/ubuntu-ports" \
         "http://mirror.csclub.uwaterloo.ca/ubuntu-ports" \
         "http://ports.ubuntu.com/ubuntu-ports"; do \
         echo "deb $mirror noble main restricted universe multiverse" > /etc/apt/sources.list && \
