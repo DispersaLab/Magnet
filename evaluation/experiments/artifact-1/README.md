@@ -6,7 +6,7 @@ This artifact contains the experiments presented in Section II of the paper, eva
 
 ### 1. [Poisson Generation](poisson-generation/README.md)
 
-Evaluates continuous and static batching under synthetic Poisson-distributed workloads derived from a real-world trace (Servegen m-mid). The load generator (Guidellm) replays 300-second windows with varying arrival rates, modeling a 24-hour demand cycle.
+Evaluates continuous and static batching under a piecewise Poisson process workloads derived from a real-world trace (Servegen m-mid). The load generator (Guidellm) replays 300-second windows with varying arrival rates, modeling a 24-hour demand cycle.
 
 - **Load generator**: Guidellm v0.5.2
 - **Workload**:  Poisson arrivals (Servegen m-mid trace)
