@@ -6,6 +6,14 @@ Instructions to reproduce the experiment on CSCS Clariden.Alps.
 
 The repository must be cloned under `$SCRATCH`. All images must be built from the **repo root** (`$SCRATCH/Magnet`) so that the `COPY` paths in the Dockerfiles resolve correctly.
 
+> **Note:** As an alternative to the manual steps below, submit [`scripts/build_images.sh`](scripts/build_images.sh) to SLURM to build all required images automatically:
+>
+> ```bash
+> sbatch -A a-g200 -p debug scripts/build_images.sh
+> ```
+
+Prepare the environment and allocate one node for the building process:
+
 ```bash
 cd $SCRATCH/Magnet
 mkdir -p $SCRATCH/ce-images

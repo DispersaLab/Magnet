@@ -27,7 +27,9 @@ Each experiment directory contains a `README.md` with software and hardware requ
 
 Each experiment directory contains a `SLURM.md` with the exact workflow used to run that experiment on CSCS Clariden.Alps. Start from the `README.md` of the experiment you want to reproduce, then follow the corresponding `SLURM.md`.
 
-[`launch.sh`](launch.sh) provides a TUI (requires `dialog`) to submit any subset of experiments to SLURM in one shot:
+#### Prepare and Run Automatically the Experiments
+
+[`launch.sh`](launch.sh) provides a TUI (requires `dialog`) to prepare and submit any subset of experiments to SLURM in one shot:
 
 ```bash
 ./launch.sh
@@ -35,5 +37,6 @@ Each experiment directory contains a `SLURM.md` with the exact workflow used to 
 
 **Prerequisites before launching:**
 
-- Docker images for each selected experiment must have been built (see `SLURM.md` of each experiment).
-- Required datasets must be generated for each experiment (see `README.md` of each experiment for the exact paths expected).
+- Required container images **MUST** be generated for each experiment (see `SLURM.md`  of each experiment). The [`launch.sh`](launch.sh) script provides an option to build automatically all the required images.
+
+- Required datasets **MUST** be manually generated for each experiment (see `README.md` of each experiment for the exact paths expected).
