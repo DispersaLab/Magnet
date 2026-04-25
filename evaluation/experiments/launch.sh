@@ -145,37 +145,38 @@ check_images() {
 
 # --- Build flow ---
 
-build_experiments() {
-    local idxs=("$@")
-    local total=${#idxs[@]}
-    local current=0
-    local submitted=()
-
-    for idx in "${idxs[@]}"; do
-        current=$((current + 1))
-        local label="${LABELS[$idx]}"
-        local dir="${DIRS[$idx]}"
-
-        dialog --backtitle "$BACKTITLE" \
-               --title "Submitting Build Jobs  ($current/$total)" \
-               --infobox "\n  $label\n\nSubmitting build job to SLURM..." \
-               7 72
-
-        mkdir -p "$dir/build_logs"
-        (cd "$dir" && sbatch --parsable -A a-g200 -p normal scripts/build_images.sh)
-        submitted+=("$label")
-    done
-
-    local msg="\n$total build job(s) submitted to SLURM.\n\n"
-    for entry in "${submitted[@]}"; do
-        msg+="  \Zb\Z2✔\Zn  $entry\n"
-    done
-    msg+="\nWait for the build jobs to complete before launching experiments."
+build_all_images() {
+    local msg="\nThis will submit a single job to build \Zball 8 images\Zn required across all experiments:\n\n"
+    msg+="  usagi-ngc  ·  scheduler  ·  guidellm  ·  guidellm-0.3.1\n"
+    msg+="  kv-cache-router  ·  load-generator  ·  vllm-router  ·  vllm-router-proxy\n\n"
+    msg+="The job runs on the \Zbdebug\Zn partition and takes up to 60 minutes.\n\nProceed?"
 
     dialog --backtitle "$BACKTITLE" \
-           --title "Build Jobs Submitted" \
+           --title "Build All Images" \
            --colors \
-           --msgbox "$msg" $(( total + 11 )) 76
+           --yesno "$msg" 14 76
+    local rc=$?
+    [ $rc -ne 0 ] && { clear; echo "Cancelled."; exit 0; }
+
+    mkdir -p "$SCRIPT_DIR/build_logs"
+
+    dialog --backtitle "$BACKTITLE" \
+           --title "Submitting Build Job" \
+           --infobox "\nSubmitting build job to SLURM..." \
+           5 50
+
+    local job_id
+    job_id=$(cd "$SCRIPT_DIR" && sbatch --parsable -A a-g200 -p debug scripts/build_images.sh)
+
+    local result_msg="\nBuild job submitted to SLURM.\n\n"
+    result_msg+="  \Zb\Z2✔\Zn  Job ID: $job_id\n\n"
+    result_msg+="Wait for the job to complete before launching experiments.\n"
+    result_msg+="Logs: \Zbbuild_logs/build_images_${job_id}.out\Zn"
+
+    dialog --backtitle "$BACKTITLE" \
+           --title "Build Job Submitted" \
+           --colors \
+           --msgbox "$result_msg" 13 76
     clear
 }
 
@@ -267,20 +268,7 @@ clear
 
 # --- Build path ---
 if [ "$CHOICE" = "build" ]; then
-    RAW=$(pick_experiments "Build Images" "\nSelect experiments to build images for:\n")
-    clear
-    [ -z "$RAW" ] && { echo "Cancelled."; exit 0; }
-
-    read -ra BUILD_IDXS <<< "$(tags_to_idxs $RAW)"
-
-    if [ ${#BUILD_IDXS[@]} -eq 0 ]; then
-        dialog --backtitle "$BACKTITLE" --title "Nothing Selected" \
-               --msgbox "\nNo experiments were selected." 7 48
-        clear
-        exit 0
-    fi
-
-    build_experiments "${BUILD_IDXS[@]}"
+    build_all_images
     exit 0
 fi
 

@@ -9,8 +9,8 @@
 #SBATCH --output=build_logs/build_images_%j.out
 #SBATCH --error=build_logs/build_images_%j.err
 
-MAGNET_ROOT="$(cd "$(dirname "$0")/../../../../.." && pwd)"
-EXP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+EXP_DIR="${SLURM_SUBMIT_DIR}"
+MAGNET_ROOT="$(cd "${EXP_DIR}/../../../../" && pwd)"
 cd "$MAGNET_ROOT"
 
 mkdir -p "$SCRATCH/ce-images"
