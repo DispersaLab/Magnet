@@ -114,7 +114,7 @@ Organize the results from both experiments into the following layout before runn
 
 ```text
 results/
-└── run_01/
+└── 1/
     ├── continuous_batching/
     │   ├── window_0.csv
     │   ├── window_1.csv
@@ -126,7 +126,7 @@ results/
         └── ...
 ```
 
-To compare across multiple independent runs, add `run_02/`, `run_03/`, etc. with the same structure. Metrics will be averaged across runs with weighted aggregation.
+To compare across multiple independent runs, add `2/`, `3/`, etc. with the same structure. Metrics will be averaged across runs with weighted aggregation.
 
 ### Running the Script
 

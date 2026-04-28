@@ -132,7 +132,7 @@ Each experiment run goes in a separate `run_XX/` folder, nested under a strategy
 
 ```text
 results/
-└── run_01/
+└── 1/
     ├── CB (1 GPU)/
     │   ├── window_0.csv
     │   ├── window_1.csv
@@ -151,7 +151,7 @@ results/
         └── ...
 ```
 
-To compare across multiple independent runs, add `run_02/`, `run_03/`, etc. with the same structure. Metrics will be averaged across runs with weighted aggregation.
+To compare across multiple independent runs, add `2/`, `3/`, etc. with the same structure. Metrics will be averaged across runs with weighted aggregation.
 
 ### Running the Script
 

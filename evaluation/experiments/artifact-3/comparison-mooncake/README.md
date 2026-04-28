@@ -154,22 +154,22 @@ On the **client node**, run `./scripts/run_experiment.sh` as described above.
 
 ### Expected Directory Structure
 
-Organize the results from all experiments into the following layout before running the script:
+The `job_xxxx/` folders are generated directly by the benchmark — just copy them as-is under the corresponding strategy folder:
 
 ```text
 results/
 ├── magnet/
-│   └── run_01/
+│   └── job_xxxx/
 │       └── window_0.csv
 ├── vllm_router_rr/
-│   └── run_01/
+│   └── job_xxxx/
 │       └── window_0.csv
 └── vllm_router_cache_aware/
-    └── run_01/
+    └── job_xxxx/
         └── window_0.csv
 ```
 
-To compare across multiple independent runs, add `run_02/`, `run_03/`, etc. under each strategy folder.
+To compare across multiple independent runs, add more `job_xxxx/` folders (one per run) under each strategy folder.
 
 ### Running the Script
 

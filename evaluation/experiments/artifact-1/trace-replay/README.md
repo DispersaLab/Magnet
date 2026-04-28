@@ -128,21 +128,21 @@ Results will be saved to the directory specified by `RESULTS_DIR` as `summary.cs
 
 ### Expected Directory Structure
 
-Organize the results from both experiments into the following layout before running the script:
+The `job_xxxx/` folders are generated directly by the benchmark — just copy them as-is under the corresponding strategy folder:
 
 ```text
 results/
 ├── continuous_batching/
-│   └── run_01/
+│   └── job_xxxx/
 │       └── summary.csv         
 │ 
 └── static_batching/
-    └── run_01/
+    └── job_xxxx/
         ├── summary.csv
         ├── batch_metrics.csv
 ```
 
-To compare across multiple independent runs, add `run_02/`, `run_03/`, etc. under each strategy folder.
+To compare across multiple independent runs, add more `job_xxxx/` folders (one per run) under each strategy folder.
 
 ### Running the Script
 

@@ -150,26 +150,26 @@ The script [scripts/comparison.py](scripts/comparison.py) reads results across s
 
 ### Expected Directory Structure
 
-Organize the results from all experiments into the following layout before running the script:
+The `job_xxxx/` folders are generated directly by the benchmark — just copy them as-is under the corresponding strategy folder:
 
 ```text
 results/
 ├── serverless/
-│   └── run_01/
+│   └── job_xxxx/
 │       ├── summary.csv          # from load-generator
 │       ├── requests.csv         # per-request metrics
 │       └── metrics_<N>/         # from Usagi --metrics (optional)
 ├── always_miss/
-│   └── run_01/
+│   └── job_xxxx/
 │       ├── summary.csv
 │       └── requests.csv
 └── vllm_router_cache_aware/
-    └── run_01/
+    └── job_xxxx/
         ├── summary.csv
         └── requests.csv
 ```
 
-To compare across multiple independent runs, add `run_02/`, `run_03/`, etc. under each strategy folder.
+To compare across multiple independent runs, add more `job_xxxx/` folders (one per run) under each strategy folder.
 
 ### Running the Script
 

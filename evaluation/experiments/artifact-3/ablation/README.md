@@ -155,22 +155,22 @@ On the **client node**, run `./scripts/run_experiment.sh` as above.
 
 ### Expected Directory Structure
 
-Organize the results from all experiments into the following layout before running the script:
+The `job_xxxx/` folders are generated directly by the benchmark — just copy them as-is under the corresponding variant folder:
 
 ```text
 results/
 ├── hybrid_ll/
-│   └── run_01/
+│   └── job_xxxx/
 │       └── window_0.csv
 ├── hybrid_precise/
-│   └── run_01/
+│   └── job_xxxx/
 │       └── window_0.csv
 └── only_push_ll/
-    └── run_01/
+    └── job_xxxx/
         └── window_0.csv
 ```
 
-To compare across multiple independent runs, add `run_02/`, `run_03/`, etc. under each variant folder.
+To compare across multiple independent runs, add more `job_xxxx/` folders (one per run) under each variant folder.
 
 ### Running the Script
 

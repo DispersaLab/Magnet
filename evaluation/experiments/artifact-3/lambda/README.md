@@ -132,30 +132,30 @@ Same as above. Set `LOAD_PENALTY=1` on the scheduler node and point `RESULTS_DIR
 
 ### Expected Directory Structure
 
-Organize the results from all four experiments into the following layout before running the comparison script:
+The `job_xxxx/` folders are generated directly by the benchmark — just copy them as-is under the corresponding configuration folder:
 
 ```text
 results/
 ├── lambda_0.01/
-│   └── run_01/
+│   └── job_xxxx/
 │       ├── window_0.csv
 │       ├── window_1.csv
 │       └── ...
 ├── lambda_0.10/
-│   └── run_01/
+│   └── job_xxxx/
 │       ├── window_0.csv
 │       └── ...
 ├── lambda_0.5/
-│   └── run_01/
+│   └── job_xxxx/
 │       ├── window_0.csv
 │       └── ...
 └── lambda_1/
-    └── run_01/
+    └── job_xxxx/
         ├── window_0.csv
         └── ...
 ```
 
-Each `window_N.csv` corresponds to conversation turn N and is produced by `run_benchmark_multiturn.py`. To compare across multiple independent runs, add `run_02/`, `run_03/`, etc. under each configuration folder.
+Each `window_N.csv` corresponds to conversation turn N and is produced by `run_benchmark_multiturn.py`. To compare across multiple independent runs, add more `job_xxxx/` folders (one per run) under each configuration folder.
 
 ### Generating Plots
 
