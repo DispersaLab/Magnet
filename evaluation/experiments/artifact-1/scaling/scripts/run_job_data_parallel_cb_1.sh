@@ -50,7 +50,6 @@ srun --nodes=1 --ntasks=1 -w ${SERVER_NODE} \
   usagi \
     --model "Qwen/Qwen2.5-1.5B" \
     --host "0.0.0.0" \
-    --port ${SERVER_PORT} \
     --tensor-parallel-size 1 \
     --gpu-memory-utilization 0.90 \
     --dtype bfloat16 \
