@@ -5,7 +5,7 @@
 #SBATCH --ntasks-per-node=1          # 1 task per node
 #SBATCH --cpus-per-task=288            # CPUs per task (adjust as needed)
 #SBATCH --gpus-per-task=2            # GPUs per task (adjust as needed)
-#SBATCH --time=06:30:00              # Max runtime
+#SBATCH --time=07:00:00              # Max runtime
 #SBATCH --account=a-g200            # Account name
 #SBATCH --partition=normal           # Partition name
 #SBATCH --output=logs/usagi_bench_%j.out
