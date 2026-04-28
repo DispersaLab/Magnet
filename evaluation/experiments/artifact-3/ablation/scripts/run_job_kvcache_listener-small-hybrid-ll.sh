@@ -8,8 +8,8 @@
 #SBATCH --time=00:35:00
 #SBATCH --account=a-g200
 #SBATCH --partition=normal
-#SBATCH --output=logs/usagi_bench_hybrid_ll_%j.out
-#SBATCH --error=logs/usagi_bench_hybrid_ll_%j.err
+#SBATCH --output=logs/usagi_ablation_hybrid_ll_%j.out
+#SBATCH --error=logs/usagi_ablation_hybrid_ll_%j.err
 
 EXP_DIR="${SLURM_SUBMIT_DIR}"
 MAGNET_ROOT="$(cd "${EXP_DIR}/../../../../" && pwd)"
@@ -35,14 +35,13 @@ run_experiment() {
     local S4=$4
     local CLIENT=$5
     local ROUTER=$6
-    local LOAD_PENALTY=$7
 
-    local EXP_ID="hybrid_ll_lp_${LOAD_PENALTY}"
+    local EXP_ID="hybrid_ll"
     local LOG_SUFFIX="${SLURM_JOB_ID}_${EXP_ID}"
     local RES_DIR="${EXP_DIR}/results/ablation_${EXP_ID}/job_${SLURM_JOB_ID}/"
     mkdir -p "${RES_DIR}"
 
-    echo "[$EXP_ID] Setup: Servers=[$S1, $S2, $S3, $S4], Client=$CLIENT, Router=$ROUTER, Load Penalty=$LOAD_PENALTY"
+    echo "[$EXP_ID] Setup: Servers=[$S1, $S2, $S3, $S4], Client=$CLIENT, Router=$ROUTER"
 
     local IP_1=$(srun --nodes=1 --ntasks=1 -w ${S1} hostname -I | awk '{print $1}')
     local IP_2=$(srun --nodes=1 --ntasks=1 -w ${S2} hostname -I | awk '{print $1}')
@@ -83,7 +82,7 @@ run_experiment() {
     srun --nodes=1 --ntasks=1 -w ${ROUTER} --output=logs/router_${LOG_SUFFIX}.out --error=logs/router_${LOG_SUFFIX}.err \
       --environment=${MAGNET_ROOT}/magnet/docker/rust.toml \
       scheduler --server-addrs "${IP_1}" --server-addrs "${IP_2}" --server-addrs "${IP_3}" --server-addrs "${IP_4}" \
-      --mode push-pull --policy load-aware --push-batch-size 256 --pull-batch-size 32 --push-batch-timeout-ms 10 --model "openai/gpt-oss-20b" --load-penalty ${LOAD_PENALTY} \
+      --mode push-pull --policy load-aware --push-batch-size 256 --pull-batch-size 32 --push-batch-timeout-ms 10 --model "openai/gpt-oss-20b" \
       --metrics --metrics-dir "${RES_DIR}" &
     local ROUTER_PID=$!
 
@@ -100,7 +99,7 @@ run_experiment() {
         fi
         RETRY_COUNT=$((RETRY_COUNT + 1))
         echo "[$EXP_ID] Router not ready yet (attempt ${RETRY_COUNT}/${MAX_RETRIES})..."
-        sleep 10
+        sleep 30
     done
 
     if [ $READY -eq 0 ]; then
@@ -129,9 +128,9 @@ run_experiment() {
     echo "[$EXP_ID] Done."
 }
 
-run_experiment ${NODES[0]} ${NODES[1]} ${NODES[2]} ${NODES[3]} ${NODES[4]} ${NODES[5]} 0.01
+run_experiment ${NODES[0]} ${NODES[1]} ${NODES[2]} ${NODES[3]} ${NODES[4]} ${NODES[5]}
 
 echo "=========================================="
 echo "Experiment completed!"
-echo "Check results in: results/ablation_hybrid_ll_lp_0.01/job_${SLURM_JOB_ID}/"
+echo "Check results in: results/ablation_hybrid_ll/job_${SLURM_JOB_ID}/"
 echo "=========================================="

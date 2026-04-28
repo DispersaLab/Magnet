@@ -87,7 +87,7 @@ SERVER_IP_2="<ip-of-server-2>"
 SERVER_IP_3="<ip-of-server-3>"
 SERVER_IP_4="<ip-of-server-4>"
 LOAD_PENALTY=0.01
-RESULTS_DIR="path/to/results/lp_0.01"
+RESULTS_DIR="path/to/results/lambda_0.01"
 ```
 
 ```bash
@@ -118,15 +118,15 @@ python3 script/run_benchmark_multiturn.py \
 
 ## Workflow - λ = 0.10
 
-Same as above. Set `LOAD_PENALTY=0.10` on the scheduler node and point `RESULTS_DIR` to `lp_0.10`.
+Same as above. Set `LOAD_PENALTY=0.10` on the scheduler node and point `RESULTS_DIR` to `lambda_0.10`.
 
 ## Workflow - λ = 0.5
 
-Same as above. Set `LOAD_PENALTY=0.5` on the scheduler node and point `RESULTS_DIR` to `lp_0.5`.
+Same as above. Set `LOAD_PENALTY=0.5` on the scheduler node and point `RESULTS_DIR` to `lambda_0.5`.
 
 ## Workflow - λ = 1.0
 
-Same as above. Set `LOAD_PENALTY=1` on the scheduler node and point `RESULTS_DIR` to `lp_1`.
+Same as above. Set `LOAD_PENALTY=1` on the scheduler node and point `RESULTS_DIR` to `lambda_1`.
 
 ## Aggregating Results and Generating Plots
 
@@ -136,20 +136,20 @@ Organize the results from all four experiments into the following layout before 
 
 ```text
 results/
-├── lp_0.01/
+├── lambda_0.01/
 │   └── run_01/
 │       ├── window_0.csv
 │       ├── window_1.csv
 │       └── ...
-├── lp_0.10/
+├── lambda_0.10/
 │   └── run_01/
 │       ├── window_0.csv
 │       └── ...
-├── lp_0.5/
+├── lambda_0.5/
 │   └── run_01/
 │       ├── window_0.csv
 │       └── ...
-└── lp_1/
+└── lambda_1/
     └── run_01/
         ├── window_0.csv
         └── ...
@@ -167,7 +167,7 @@ python3 script/comparison.py <results-dir> [--output <prefix>]
 
 | Argument      | Required | Default      | Description                                            |
 |---------------|----------|--------------|--------------------------------------------------------|
-| `results-dir` | yes      | none         | Root directory containing the `lp_*/` strategy folders |
+| `results-dir` | yes      | none         | Directory containing the `lambda_*/` strategy folders  |
 | `--output`    | no       | `comparison` | Prefix for the output PDF filenames                    |
 
 **Example:**

@@ -8,8 +8,8 @@
 #SBATCH --time=05:30:00
 #SBATCH --account=a-g200
 #SBATCH --partition=normal
-#SBATCH --output=logs/usagi_bench_%j.out
-#SBATCH --error=logs/usagi_bench_%j.err
+#SBATCH --output=logs/continuous_batching_%j.out
+#SBATCH --error=logs/continuous_batching_%j.err
 
 EXP_DIR="${SLURM_SUBMIT_DIR}"
 MAGNET_ROOT="$(cd "${EXP_DIR}/../../../../" && pwd)"
@@ -46,8 +46,8 @@ fi
 # Step 2: Launch Usagi server on the first node
 echo "Starting Usagi server on ${SERVER_NODE}..."
 srun --nodes=1 --ntasks=1 -w ${SERVER_NODE} \
-  --output=logs/usagi_server_%j.out \
-  --error=logs/usagi_server_%j.err \
+  --output=logs/continuous_batching_usagi_server_%j.out \
+  --error=logs/continuous_batching_usagi_server_%j.err \
   --overlap \
   --environment=${EXP_DIR}/docker/usagi-ngc.toml \
   usagi \
@@ -72,7 +72,7 @@ echo "Usagi server started with PID: $SERVER_PID"
 echo "Starting GPU monitor on ${SERVER_NODE}..."
 GPU_METRICS_FILE="${RESULTS_DIR}/gpu_metrics.csv"
 srun --nodes=1 --ntasks=1 -w ${SERVER_NODE} \
-  --error=logs/gpu_monitor_%j.err \
+  --error=logs/continuous_batching_gpu_monitor_%j.err \
   --overlap \
   --environment=${EXP_DIR}/docker/usagi-ngc-batch.toml \
   gpu-monitor 0 > "${GPU_METRICS_FILE}" &
@@ -104,8 +104,8 @@ echo "Server is ready!"
 # Step 4: Run load generator on the client node
 echo "Starting load generator on ${CLIENT_NODE}..."
 srun --nodes=1 --ntasks=1 -w ${CLIENT_NODE} \
-  --output=logs/benchmark_%j.out \
-  --error=logs/benchmark_%j.err \
+  --output=logs/continuous_batching_benchmark_%j.out \
+  --error=logs/continuous_batching_benchmark_%j.err \
   --environment=${MAGNET_ROOT}/evaluation/code/load-generator/docker/rust.toml \
   load-generator \
     --trace "${TRACE_PATH}" \
@@ -127,8 +127,8 @@ wait $GPU_MONITOR_PID 2>/dev/null
 
 echo "=========================================="
 echo "Job completed!"
-echo "Server logs:    logs/usagi_server_${SLURM_JOB_ID}.out"
-echo "Benchmark logs: logs/benchmark_${SLURM_JOB_ID}.out"
+echo "Server logs:    logs/continuous_batching_usagi_server_${SLURM_JOB_ID}.out"
+echo "Benchmark logs: logs/continuous_batching_benchmark_${SLURM_JOB_ID}.out"
 echo "Results:        ${RESULTS_DIR}/"
 echo "GPU metrics:    ${GPU_METRICS_FILE}"
 echo "=========================================="

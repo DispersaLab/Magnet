@@ -8,14 +8,13 @@
 #SBATCH --time=00:35:00              # Max runtime
 #SBATCH --account=a-g200             # Account name
 #SBATCH --partition=normal           # Partition name
-#SBATCH --output=logs/usagi_bench_%j.out
-#SBATCH --error=logs/usagi_bench_%j.err
+#SBATCH --output=logs/serverless_%j.out
+#SBATCH --error=logs/serverless_%j.err
 
 EXP_DIR="${SLURM_SUBMIT_DIR}"
 MAGNET_ROOT="$(cd "${EXP_DIR}/../../../../" && pwd)"
-LOG_SUFFIX="${SLURM_JOB_ID}"
-
-
+EXP_ID="serverless"
+LOG_SUFFIX="${SLURM_JOB_ID}_${EXP_ID}"
 
 # Create logs directory if it doesn't exist
 mkdir -p logs
@@ -248,9 +247,9 @@ wait $ROUTER_PID $SERVER_PID_1 $SERVER_PID_2 $SERVER_PID_3 $SERVER_PID_4 $GPU_PI
 
 echo "=========================================="
 echo "Job completed!"
-echo "Server logs: logs/usagi_server_{1,2,3,4}_${SLURM_JOB_ID}.out"
-echo "Router logs: logs/usagi_router_${SLURM_JOB_ID}.out"
-echo "Benchmark logs: logs/benchmark_${SLURM_JOB_ID}.out"
+echo "Server logs: logs/usagi_server_{1,2,3,4}_${LOG_SUFFIX}.out"
+echo "Router logs: logs/usagi_router_${LOG_SUFFIX}.out"
+echo "Benchmark logs: logs/benchmark_${LOG_SUFFIX}.out"
 echo "Results: results/routing_serverless/job_${SLURM_JOB_ID}/"
 echo "=========================================="
 

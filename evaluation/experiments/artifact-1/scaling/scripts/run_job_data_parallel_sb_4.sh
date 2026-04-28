@@ -19,7 +19,7 @@ PARALLELISM=4  # Adjust this value based on the desired level of parallelism
 
 # Create logs directory if it doesn't exist
 mkdir -p logs
-mkdir -p "${EXP_DIR}/results/scaling_sb"
+mkdir -p "${EXP_DIR}/results/scaling_sb_4"
 
 
 # Get the list of allocated nodes
@@ -61,7 +61,7 @@ srun --nodes=1 --ntasks=1 -w ${SERVER_NODE} \
     --max-num-batched-tokens 262144 \
     --parallelism ${PARALLELISM} \
     --metrics \
-    --metrics-dir "${EXP_DIR}/results/scaling_sb/job_${SLURM_JOB_ID}/" \
+    --metrics-dir "${EXP_DIR}/results/scaling_sb_4/job_${SLURM_JOB_ID}/" \
     --enable-prefix-caching &
 
 
@@ -100,7 +100,7 @@ srun --nodes=1 --ntasks=1 -w ${CLIENT_NODE} \
   --environment=${MAGNET_ROOT}/evaluation/dependencies/guidellm/docker/guidellm.toml \
   python3 ${EXP_DIR}/scripts/run_benchmark.py \
     --server "${SERVER_URL}" \
-    --output-dir "${EXP_DIR}/results/scaling_sb/job_${SLURM_JOB_ID}" \
+    --output-dir "${EXP_DIR}/results/scaling_sb_4/job_${SLURM_JOB_ID}" \
     --type realistic \
     --dataset "${MAGNET_ROOT}/evaluation/datasets/servegen/windows_summary.csv" \
     --warmup
@@ -118,7 +118,7 @@ echo "=========================================="
 echo "Job completed!"
 echo "Server logs: logs/usagi_server_${SLURM_JOB_ID}.out"
 echo "Benchmark logs: logs/benchmark_${SLURM_JOB_ID}.out"
-echo "Results: results/scaling_sb/job_${SLURM_JOB_ID}/"
+echo "Results: results/scaling_sb_4/job_${SLURM_JOB_ID}/"
 echo "=========================================="
 
 

@@ -78,12 +78,6 @@ For the Magnet Scheduler with Hybrid Push-Pull + Precise routing:
 sbatch --parsable -A a-g200 -p normal scripts/run_job_kvcache_listener-small.sh
 ```
 
-For the Magnet Scheduler with Direct + Precise routing:
-
-```bash
-sbatch --parsable -A a-g200 -p normal scripts/run_job_kvcache_direct-small.sh
-```
-
 For vLLM Router with cache-aware policy:
 
 ```bash

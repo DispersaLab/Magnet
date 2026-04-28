@@ -8,8 +8,8 @@
 #SBATCH --time=07:00:00              # Max runtime
 #SBATCH --account=a-g200             # Account name
 #SBATCH --partition=normal           # Partition name
-#SBATCH --output=logs/usagi_bench_multi_%j.out
-#SBATCH --error=logs/usagi_bench_multi_%j.err
+#SBATCH --output=logs/poisson-generation-sb_%j.out
+#SBATCH --error=logs/poisson-generation-sb_%j.err
 
 EXP_DIR="${SLURM_SUBMIT_DIR}"
 MAGNET_ROOT="$(cd "${EXP_DIR}/../../../../" && pwd)"
@@ -48,8 +48,8 @@ run_experiment() {
     # 1. Start Usagi Server
     echo "[$EXPERIMENT_ID] Starting Usagi server on ${SERVER_NODE}..."
     srun --nodes=1 --ntasks=1 -w ${SERVER_NODE} \
-      --output=logs/usagi_server_${LOG_SUFFIX}.out \
-      --error=logs/usagi_server_${LOG_SUFFIX}.err \
+      --output=logs/poisson-generation-sb_server_${LOG_SUFFIX}.out \
+      --error=logs/poisson-generation-sb_server_${LOG_SUFFIX}.err \
       --environment=${EXP_DIR}/docker/usagi-ngc-sb.toml \
       usagi \
         --model "Qwen/Qwen2.5-1.5B" \
@@ -98,8 +98,8 @@ run_experiment() {
 
     # 3. Launch Benchmark
     srun --nodes=1 --ntasks=1 -w ${CLIENT_NODE} \
-      --output=logs/benchmark_${LOG_SUFFIX}.out \
-      --error=logs/benchmark_${LOG_SUFFIX}.err \
+      --output=logs/poisson-generation-sb_benchmark_${LOG_SUFFIX}.out \
+      --error=logs/poisson-generation-sb_benchmark_${LOG_SUFFIX}.err \
       --environment=${MAGNET_ROOT}/evaluation/dependencies/guidellm/docker/guidellm.toml \
       python3 ${EXP_DIR}/scripts/run_benchmark.py \
         --server "${SERVER_URL}" \

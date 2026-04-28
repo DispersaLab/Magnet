@@ -8,8 +8,8 @@
 #SBATCH --time=01:00:00              # Increased max runtime slightly for parallel overhead
 #SBATCH --account=a-g200             # Account name
 #SBATCH --partition=normal           # Partition name
-#SBATCH --output=logs/usagi_bench_batched_%j.out
-#SBATCH --error=logs/usagi_bench_batched_%j.err
+#SBATCH --output=logs/lambda_ablation_%j.out
+#SBATCH --error=logs/lambda_ablation_%j.err
 
 EXP_DIR="${SLURM_SUBMIT_DIR}"
 MAGNET_ROOT="$(cd "${EXP_DIR}/../../../../" && pwd)"
@@ -38,7 +38,7 @@ run_experiment() {
     local ROUTER=$6
     local LOAD_PENALTY=$7
     
-    local EXP_ID="hybrid_cache_aware_lp_${LOAD_PENALTY}"
+    local EXP_ID="lambda_${LOAD_PENALTY}"
     local LOG_SUFFIX="${SLURM_JOB_ID}_${EXP_ID}"
     local RES_DIR="${EXP_DIR}/results/${EXP_ID}/job_${SLURM_JOB_ID}/"
     mkdir -p "${RES_DIR}"
@@ -105,7 +105,7 @@ run_experiment() {
         fi
         RETRY_COUNT=$((RETRY_COUNT + 1))
         echo "[$EXP_ID] Router not ready yet (attempt ${RETRY_COUNT}/${MAX_RETRIES})..."
-        sleep 10
+        sleep 30
     done
 
     if [ $READY -eq 0 ]; then
@@ -152,8 +152,8 @@ wait
 echo "=========================================="
 echo "All parallel experiments completed!"
 echo "Check results in:"
-echo "  results/hybrid_cache_aware_lp_0.01/job_${SLURM_JOB_ID}/"
-echo "  results/hybrid_cache_aware_lp_0.10/job_${SLURM_JOB_ID}/"
-echo "  results/hybrid_cache_aware_lp_0.5/job_${SLURM_JOB_ID}/"
-echo "  results/hybrid_cache_aware_lp_1/job_${SLURM_JOB_ID}/"
+echo "  results/lambda_0.01/job_${SLURM_JOB_ID}/"
+echo "  results/lambda_0.10/job_${SLURM_JOB_ID}/"
+echo "  results/lambda_0.5/job_${SLURM_JOB_ID}/"
+echo "  results/lambda_1/job_${SLURM_JOB_ID}/"
 echo "=========================================="

@@ -8,8 +8,8 @@
 #SBATCH --time=07:00:00              # Max runtime
 #SBATCH --account=a-g200            # Account name
 #SBATCH --partition=normal           # Partition name
-#SBATCH --output=logs/usagi_bench_%j.out
-#SBATCH --error=logs/usagi_bench_%j.err
+#SBATCH --output=logs/poisson-generation-cb_%j.out
+#SBATCH --error=logs/poisson-generation-cb_%j.err
 
 EXP_DIR="${SLURM_SUBMIT_DIR}"
 MAGNET_ROOT="$(cd "${EXP_DIR}/../../../../" && pwd)"
@@ -44,8 +44,8 @@ SERVER_URL="http://${SERVER_IP}:8000/api"
 # Step 1: Launch Usagi server on the first node in the background
 echo "Starting Usagi server on ${SERVER_NODE}..."
 srun --nodes=1 --ntasks=1 -w ${SERVER_NODE} \
-  --output=logs/usagi_server_%j.out \
-  --error=logs/usagi_server_%j.err \
+  --output=logs/poisson-generation-cb_server_%j.out \
+  --error=logs/poisson-generation-cb_server_%j.err \
   --environment=${EXP_DIR}/docker/usagi-ngc.toml \
   usagi \
     --model "Qwen/Qwen2.5-1.5B" \
@@ -90,8 +90,8 @@ echo "Server is ready!"
 # Step 3: Launch benchmark script on the second node
 echo "Starting benchmark on ${CLIENT_NODE}..."
 srun --nodes=1 --ntasks=1 -w ${CLIENT_NODE} \
-  --output=logs/benchmark_%j.out \
-  --error=logs/benchmark_%j.err \
+  --output=logs/poisson-generation-cb_benchmark_%j.out \
+  --error=logs/poisson-generation-cb_benchmark_%j.err \
   --environment=${MAGNET_ROOT}/evaluation/dependencies/guidellm/docker/guidellm.toml \
   python3 ${EXP_DIR}/scripts/run_benchmark.py \
     --server "${SERVER_URL}" \

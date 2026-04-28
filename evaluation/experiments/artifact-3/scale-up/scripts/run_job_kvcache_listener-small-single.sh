@@ -8,8 +8,8 @@
 #SBATCH --time=00:35:00
 #SBATCH --account=a-g200
 #SBATCH --partition=normal
-#SBATCH --output=logs/usagi_bench_batched_%j.out
-#SBATCH --error=logs/usagi_bench_batched_%j.err
+#SBATCH --output=logs/magnet_single_%j.out
+#SBATCH --error=logs/magnet_single_%j.err
 
 EXP_DIR="${SLURM_SUBMIT_DIR}"
 MAGNET_ROOT="$(cd "${EXP_DIR}/../../../../" && pwd)"
@@ -31,7 +31,7 @@ run_experiment() {
     local ROUTER=$3
     local LOAD_PENALTY=$4
 
-    local EXP_ID="cache_aware_lp_${LOAD_PENALTY}_single"
+    local EXP_ID="magnet_single"
     local LOG_SUFFIX="${SLURM_JOB_ID}_${EXP_ID}"
     local RES_DIR="${EXP_DIR}/results/${EXP_ID}/job_${SLURM_JOB_ID}/"
     mkdir -p "${RES_DIR}" "${RES_DIR}/metrics_1"
@@ -82,7 +82,7 @@ run_experiment() {
         fi
         RETRY_COUNT=$((RETRY_COUNT + 1))
         echo "[$EXP_ID] Router not ready yet (attempt ${RETRY_COUNT}/${MAX_RETRIES})..."
-        sleep 10
+        sleep 30
     done
 
     if [ $READY -eq 0 ]; then
@@ -112,5 +112,5 @@ run_experiment ${NODES[0]} ${NODES[1]} ${NODES[2]} 0.01
 
 echo "=========================================="
 echo "Experiment completed!"
-echo "Check results in: results/cache_aware_lp_0.01_single/job_${SLURM_JOB_ID}/"
+echo "Check results in: results/magnet_single/job_${SLURM_JOB_ID}/"
 echo "=========================================="

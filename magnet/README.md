@@ -112,7 +112,7 @@ scheduler \
 | `--push-batch-timeout-ms` | `100` | Max time (ms) the Executor waits to fill a push batch (`push-pull` mode only) |
 | `--pull-batch-size` | `1` | Max requests returned by `GET /api/pull` per call (`push-pull` mode only) |
 | `--pull-timeout-ms` | `5000` | Long-polling timeout (ms) for `GET /api/pull` when the queue is empty (`push-pull` mode only) |
-| `--load-penalty` | `0.1` | Load penalty multiplier for cache-aware and load-aware routing |
+| `--load-penalty` | `0.1` | Load penalty multiplier for cache-aware routing |
 | `--seed` | `42` | RNG seed for tie-breaking |
 | `--summary-interval-secs` | `30` | Interval (s) for printing per-instance cache statistics |
 | `--metrics` | `false` | Enable per-request metrics collection (TTFT, latency, serving instance) |

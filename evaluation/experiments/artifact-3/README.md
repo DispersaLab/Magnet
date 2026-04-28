@@ -6,15 +6,15 @@ This artifact contains the experiments presented in Section V of the paper, eval
 
 ### 1. [Comparison — ChatAlpaca Trace](comparison-chatalpaca/README.md)
 
-Compares Magnet against the vLLM Router on a multi-turn conversational workload (ChatAlpaca), with arrival rates derived from the Servegen m-mid trace.
+Compares Magnet against vLLM Router on a multi-turn conversational workload (ChatAlpaca), with arrival rates derived from the Servegen m-mid trace.
 
 - **Workload**: ChatAlpaca multi-turn trace, Servegen m-mid arrival rates
-- **Configurations**: Magnet (KV-cache aware), vLLM Router (round-robin, least-load, prefix-hash)
+- **Configurations**: Magnet, vLLM Router routing policies
 - **Output**: per-window TTFT, TPOT, end-to-end latency, throughput, KV cache hit rate
 
 ### 2. [Comparison — Mooncake Tool&Agent Trace](comparison-mooncake/README.md)
 
-Compares Magnet against the vLLM Router on an agentic workload (Mooncake Tool&Agent trace) under a constant request rate.
+Compares Magnet against vLLM Router on an agentic workload (Mooncake Tool&Agent trace) under a constant request rate.
 
 - **Workload**: Mooncake Tool&Agent trace (`processed_toolagent_trace.csv`), constant 50 req/s
 - **Configurations**: Magnet, vLLM Router routing policies

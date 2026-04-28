@@ -134,8 +134,8 @@ Organize the results from both experiments into the following layout before runn
 results/
 ├── continuous_batching/
 │   └── run_01/
-│       ├── summary.csv         # from load-generator
-│       ├── batch_metrics.csv   # optional, from Usagi --metrics
+│       └── summary.csv         
+│ 
 └── static_batching/
     └── run_01/
         ├── summary.csv

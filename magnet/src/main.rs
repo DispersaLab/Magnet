@@ -110,7 +110,7 @@ struct Args {
     #[arg(long, default_value_t = 42)]
     seed: u64,
 
-    /// Load penalty for cache-aware and load-aware routing (how much to penalize servers with more active tokens).
+    /// Load penalty for cache-aware routing (how much to penalize servers with more active tokens).
     #[arg(long, default_value_t = 0.1)]
     load_penalty: f64,
 

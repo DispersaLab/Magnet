@@ -71,12 +71,6 @@ For the Hybrid Push-Pull + Precise routing:
 sbatch --parsable -A a-g200 -p normal scripts/run_job_kvcache_listener-small-hybrid-precise.sh
 ```
 
-For the Direct + Precise routing:
-
-```bash
-sbatch --parsable -A a-g200 -p normal scripts/run_job_kvcache_listener-small-direct-precise.sh
-```
-
 For the Only Push + Least Loaded routing:
 
 ```bash

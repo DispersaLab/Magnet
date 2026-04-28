@@ -8,8 +8,8 @@
 #SBATCH --time=00:35:00
 #SBATCH --account=a-g200
 #SBATCH --partition=normal
-#SBATCH --output=logs/usagi_bench_vllm_router_%j.out
-#SBATCH --error=logs/usagi_bench_vllm_router_%j.err
+#SBATCH --output=logs/vllm_router_cache_aware_%j.out
+#SBATCH --error=logs/vllm_router_cache_aware_%j.err
 
 EXP_DIR="${SLURM_SUBMIT_DIR}"
 MAGNET_ROOT="$(cd "${EXP_DIR}/../../../../" && pwd)"
@@ -101,7 +101,7 @@ run_experiment() {
         fi
         RETRY_COUNT=$((RETRY_COUNT + 1))
         echo "[$EXP_ID] Router not ready yet (attempt ${RETRY_COUNT}/${MAX_RETRIES})..."
-        sleep 20
+        sleep 30
     done
 
     if [ $READY -eq 0 ]; then

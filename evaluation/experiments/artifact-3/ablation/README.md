@@ -74,46 +74,9 @@ usagi \
 
 > **Only Push variant:** for the [Only Push + Least Loaded](#workflow---only-push--least-loaded) experiment, disable worker pulling by setting `SCHEDULER_PULL=false` in the environment before starting Usagi.
 
-## Workflow - Direct + Precise
-
-This variant uses the scheduler in **direct** mode (no queue, requests are forwarded immediately) with a **precise** KV-cache-aware routing policy.
-
-On the **scheduler node**:
-
-```bash
-SERVER_IP_1="<ip-of-server-1>"
-SERVER_IP_2="<ip-of-server-2>"
-SERVER_IP_3="<ip-of-server-3>"
-SERVER_IP_4="<ip-of-server-4>"
-LOAD_PENALTY=0.01
-```
-
-```bash
-scheduler \
-  --server-addrs "${SERVER_IP_1}" \
-  --server-addrs "${SERVER_IP_2}" \
-  --server-addrs "${SERVER_IP_3}" \
-  --server-addrs "${SERVER_IP_4}" \
-  --mode direct \
-  --policy precise \
-  --model "openai/gpt-oss-20b" \
-  --load-penalty ${LOAD_PENALTY} \
-  --python-hash-seed "42" \
-  --metrics \
-  --metrics-dir "${RESULTS_DIR}" &
-```
-
-On the **client node**, set `SERVER_IP` and `RESULTS_DIR` in [scripts/run_experiment.sh](scripts/run_experiment.sh), then run from the `ablation/` directory:
-
-```bash
-./scripts/run_experiment.sh
-```
-
-Results will be saved to `${RESULTS_DIR}/window_0.csv`.
-
 ## Workflow - Hybrid + Least Loaded
 
-This variant uses the scheduler in **push-pull** mode (workers actively pull requests) with a **load-aware** (least-loaded) routing policy.
+This setup uses Magnet in **push-pull** mode (workers actively pull requests) with a **load-aware** (least-loaded) routing policy.
 
 On the **scheduler node**:
 
@@ -129,7 +92,6 @@ scheduler \
   --pull-batch-size 32 \
   --push-batch-timeout-ms 10 \
   --model "openai/gpt-oss-20b" \
-  --load-penalty ${LOAD_PENALTY} \
   --metrics \
   --metrics-dir "${RESULTS_DIR}" &
 ```
@@ -138,7 +100,7 @@ On the **client node**, run `./scripts/run_experiment.sh` as above.
 
 ## Workflow - Hybrid + Precise
 
-This variant uses the scheduler in **push-pull** mode with a **precise** KV-cache-aware routing policy. It combines pull-based dispatch with cache-locality-aware server selection.
+This variant uses Magnet in **push-pull** mode with a **precise** KV-cache-aware routing policy. It combines pull-based dispatch with cache-locality-aware server selection.
 
 On the **scheduler node**:
 
@@ -164,7 +126,7 @@ On the **client node**, run `./scripts/run_experiment.sh` as above.
 
 ## Workflow - Only Push + Least Loaded
 
-This variant isolates the push side of the scheduler: the router operates in **push-pull** mode but worker pulling is disabled (`SCHEDULER_PULL=false`), so requests are only dispatched via push. The routing policy is **load-aware**.
+This variant isolates the push side of the scheduler: Magnet operates in **push-pull** mode but worker pulling is disabled (`SCHEDULER_PULL=false`), so requests are only dispatched via push. The routing policy is **load-aware**.
 
 On each **server node**, set `SCHEDULER_PULL=false` in the environment before starting Usagi (in addition to the common server flags above).
 
@@ -181,7 +143,6 @@ scheduler \
   --push-batch-size 256 \
   --push-batch-timeout-ms 100 \
   --model "openai/gpt-oss-20b" \
-  --load-penalty ${LOAD_PENALTY} \
   --metrics \
   --metrics-dir "${RESULTS_DIR}" &
 ```
@@ -198,9 +159,6 @@ Organize the results from all experiments into the following layout before runni
 
 ```text
 results/
-├── direct_precise/
-│   └── run_01/
-│       └── window_0.csv
 ├── hybrid_ll/
 │   └── run_01/
 │       └── window_0.csv

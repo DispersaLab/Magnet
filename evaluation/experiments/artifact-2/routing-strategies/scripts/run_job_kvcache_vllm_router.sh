@@ -8,8 +8,8 @@
 #SBATCH --time=00:35:00
 #SBATCH --account=a-g200
 #SBATCH --partition=normal
-#SBATCH --output=logs/usagi_bench_vllm_router_%j.out
-#SBATCH --error=logs/usagi_bench_vllm_router_%j.err
+#SBATCH --output=logs/vllm_router_%j.out
+#SBATCH --error=logs/vllm_router_%j.err
 
 EXP_DIR="${SLURM_SUBMIT_DIR}"
 MAGNET_ROOT="$(cd "${EXP_DIR}/../../../../" && pwd)"

@@ -8,8 +8,8 @@
 #SBATCH --time=07:00:00              # Max runtime
 #SBATCH --account=a-g200            # Account name
 #SBATCH --partition=normal           # Partition name
-#SBATCH --output=logs/usagi_bench_%j.out
-#SBATCH --error=logs/usagi_bench_%j.err
+#SBATCH --output=logs/scaling-cb-1_%j.out
+#SBATCH --error=logs/scaling-cb-1_%j.err
 
 EXP_DIR="${SLURM_SUBMIT_DIR}"
 MAGNET_ROOT="$(cd "${EXP_DIR}/../../../../" && pwd)"
@@ -19,7 +19,7 @@ PARALLELISM=1  # Adjust this value based on the desired level of parallelism
 
 # Create logs directory if it doesn't exist
 mkdir -p logs
-mkdir -p "${EXP_DIR}/results/scaling_cb"
+mkdir -p "${EXP_DIR}/results/scaling_cb_1"
 
 
 # Get the list of allocated nodes
@@ -44,8 +44,8 @@ SERVER_URL="http://${SERVER_IP}:8000/api"
 # Step 1: Launch Usagi server on the first node in the background
 echo "Starting Usagi server on ${SERVER_NODE}..."
 srun --nodes=1 --ntasks=1 -w ${SERVER_NODE} \
-  --output=logs/usagi_server_%j.out \
-  --error=logs/usagi_server_%j.err \
+  --output=logs/scaling-cb-1_server_%j.out \
+  --error=logs/scaling-cb-1_server_%j.err \
   --environment=${EXP_DIR}/docker/usagi-ngc.toml \
   usagi \
     --model "Qwen/Qwen2.5-1.5B" \
@@ -90,12 +90,12 @@ echo "Server is ready!"
 # Step 3: Launch benchmark script on the second node
 echo "Starting benchmark on ${CLIENT_NODE}..."
 srun --nodes=1 --ntasks=1 -w ${CLIENT_NODE} \
-  --output=logs/benchmark_%j.out \
-  --error=logs/benchmark_%j.err \
+  --output=logs/scaling-cb-1_benchmark_%j.out \
+  --error=logs/scaling-cb-1_benchmark_%j.err \
   --environment=${MAGNET_ROOT}/evaluation/dependencies/guidellm/docker/guidellm.toml \
   python3 ${EXP_DIR}/scripts/run_benchmark.py \
     --server "${SERVER_URL}" \
-    --output-dir "${EXP_DIR}/results/scaling_cb/job_${SLURM_JOB_ID}" \
+    --output-dir "${EXP_DIR}/results/scaling_cb_1/job_${SLURM_JOB_ID}" \
     --type realistic \
     --dataset "${MAGNET_ROOT}/evaluation/datasets/servegen/windows_summary.csv" \
     --warmup
@@ -111,9 +111,9 @@ wait $SERVER_PID 2>/dev/null
 
 echo "=========================================="
 echo "Job completed!"
-echo "Server logs: logs/usagi_server_${SLURM_JOB_ID}.out"
-echo "Benchmark logs: logs/benchmark_${SLURM_JOB_ID}.out"
-echo "Results: results/scaling_cb/job_${SLURM_JOB_ID}/"
+echo "Server logs: logs/scaling-cb-1_server_${SLURM_JOB_ID}.out"
+echo "Benchmark logs: logs/scaling-cb-1_benchmark_${SLURM_JOB_ID}.out"
+echo "Results: results/scaling_cb_1/job_${SLURM_JOB_ID}/"
 echo "=========================================="
 
 
