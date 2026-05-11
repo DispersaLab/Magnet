@@ -47,6 +47,17 @@ EOF
 > **Note:** If `$XDG_CONFIG_HOME` is set, place the file at `$XDG_CONFIG_HOME/containers/storage.conf` instead.  
 > You can verify that Podman picks up the correct file with `podman info | grep -A 2 "store:"`.
 
+#### Configure the Container Image Directory on Lustre
+
+Container images are stored as SquashFS files (typically 1–20 GB each). To ensure good I/O performance across multi-node jobs, create a dedicated directory on `$SCRATCH` with the recommended Lustre stripe settings:
+
+```bash
+mkdir -p $SCRATCH/ce-images
+lfs setstripe -E 4M -c 1 -E 64M -c 4 -E -1 -c -1 -S 4M $SCRATCH/ce-images
+```
+
+Container images built with Podman should be imported into this directory before the job allocation ends (see each `SLURM.md` for the exact `enroot import` command).
+
 #### Prepare and Run Automatically the Experiments
 
 [`launch.sh`](launch.sh) provides a TUI (requires `dialog`) to prepare and submit any subset of experiments to SLURM in one shot:
