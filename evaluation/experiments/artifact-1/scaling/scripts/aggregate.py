@@ -325,27 +325,20 @@ def print_summary(df, label):
         print(summary_str)
 
 
-def compute_weighted_stats(df, val_col, weight_col='Successful Requests', ddof=0):
-    """Calculate weighted mean and standard deviation for a given metric."""
-    valid_df = df.dropna(subset=[val_col, weight_col])
-    if valid_df.empty or valid_df[weight_col].sum() == 0:
+def compute_weighted_stats(df, val_col, weight_col='Successful Requests', ddof=1):
+    valid = df.dropna(subset=[val_col, weight_col])
+    if valid.empty or valid[weight_col].sum() == 0:
         return np.nan, np.nan
-        
-    weights = valid_df[weight_col]
-    vals = valid_df[val_col]
-    
-    w_mean = np.average(vals, weights=weights)
-
+    weights, vals = valid[weight_col], valid[val_col]
+    mean = np.average(vals, weights=weights)
     if ddof == 0:
-        w_var = np.average((vals - w_mean) ** 2, weights=weights)
+        var = np.average((vals - mean) ** 2, weights=weights)
     else:
-        # Reliability-weights correction: V1=sum(w), V2=sum(w^2)
-        V1 = weights.sum()
-        V2 = (weights ** 2).sum()
-        w_var = (V1 / (V1 ** 2 - V2)) * np.sum(weights * (vals - w_mean) ** 2)
-
-    w_std = np.sqrt(w_var)
-    return w_mean, w_std
+        v1, v2 = weights.sum(), (weights ** 2).sum()
+        denom = v1**2 - v2
+        if denom <= 0: return mean, np.nan
+        var = (v1 / denom) * np.sum(weights * (vals - mean) ** 2)
+    return mean, np.sqrt(var)
 
 
 def print_global_averages(df_all_runs):
@@ -428,7 +421,7 @@ def weighted_agg_group(group):
     ]
     for col in latency_metrics:
         if col in group.columns:
-            w_mean, w_std = compute_weighted_stats(group, col, weight_col='Successful Requests', ddof=0)
+            w_mean, w_std = compute_weighted_stats(group, col, weight_col='Successful Requests', ddof=1)
             res[col] = w_mean
             res[col + '_std'] = w_std
 

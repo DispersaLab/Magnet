@@ -1,0 +1,16 @@
+#!/bin/sh
+# Submits the magnet jobs across all artifact-3 experiments, without the
+# vLLM-router baselines.
+dir="$(cd "$(dirname "$0")" && pwd)"
+
+submit() { (cd "$1" && sbatch --parsable -A a-g200 -p normal "$2"); }
+
+submit "$dir/comparison-chatalpaca" scripts/run_job_magnet.sh
+submit "$dir/comparison-mooncake"   scripts/run_job_magnet.sh
+submit "$dir/lambda"                scripts/run_job_magnet.sh
+submit "$dir/scale-up"              scripts/run_job_magnet_single.sh
+submit "$dir/scale-up"              scripts/run_job_magnet.sh
+submit "$dir/scale-up"              scripts/run_job_magnet_scaling.sh
+submit "$dir/ablation"              scripts/run_job_magnet_hybrid_precise.sh
+submit "$dir/ablation"              scripts/run_job_magnet_hybrid_ll.sh
+submit "$dir/ablation"              scripts/run_job_magnet_only_push_ll.sh

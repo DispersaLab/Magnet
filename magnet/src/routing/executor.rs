@@ -1,54 +1,62 @@
-use log::{error, info, warn};
 use std::sync::Arc;
-use std::time::Duration;
-use tokio::time::Instant;
+use std::time::{Duration, Instant};
 
-use crate::{
-    api::models::push::{PushBatch, PushRequest},
-    routing::instance::Instance,
-};
+use actix_web::web;
+use log::{info, warn};
 
-pub async fn run_executor(instance: Arc<Instance>, batch_timeout: Duration) {
-    let id = instance.id;
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(300))
-        .build()
-        .expect("failed to build reqwest client");
+use crate::routing::instance::{BackendState, RequestRef};
+use crate::routing::state::AppState;
+use crate::utils::http::get_or_create_client;
 
-    let handles = instance
-        .handles
-        .as_ref()
-        .expect("run_executor called on instance without PushPull handles");
+const PUSH_RETRY_DELAY: Duration = Duration::from_millis(500);
 
-    let notify_enqueued = handles.notify_enqueued.clone();
-    let notify_ready = handles.notify_ready.clone();
-    let push_batch_size = instance.push_batch_size;
+// Borrow the queued requests directly; RawValue payloads are emitted
+// verbatim, so no JSON tree is rebuilt and no payload is re-parsed.
+#[derive(serde::Serialize)]
+struct PushBatch<'a> {
+    instance_id: usize,
+    requests: Vec<RequestRef<'a>>,
+}
 
-    info!(
-        "Executor {}: started (timeout={}ms, push_batch={})",
-        id,
-        batch_timeout.as_millis(),
-        push_batch_size,
-    );
+#[hotpath::measure]
+pub fn spawn_executors(state: &web::Data<AppState>, batch_timeout: Duration) {
+    for backend in &state.backends {
+        let backend = backend.clone();
+        let state = state.clone();
+        actix_web::rt::spawn(run_executor(backend, state, batch_timeout));
+    }
+}
+
+#[hotpath::measure]
+async fn run_executor(
+    backend: Arc<BackendState>,
+    state: web::Data<AppState>,
+    batch_timeout: Duration,
+) {
+    let push_url = format!("{}{}", backend.addr, backend.push_endpoint);
+    let client = get_or_create_client();
 
     loop {
-        // Wait for at least one item.
-        notify_enqueued.notified().await;
+        // Only sleep on an empty queue: notify_one collapses N enqueues into one permit,
+        // so a backlog larger than a batch would be stranded here.
+        if backend.queue.lock().await.is_empty() {
+            backend.notify_enqueued.notified().await;
+        }
 
         let deadline = Instant::now() + batch_timeout;
-        let mut batch = Vec::with_capacity(push_batch_size);
+        let mut batch = vec![];
 
         loop {
-            let drained = instance.pull_batch(push_batch_size - batch.len());
-            batch.extend(drained);
+            let want = backend.push_batch_size.saturating_sub(batch.len());
+            batch.extend(backend.pull_batch(want).await);
 
-            if batch.len() >= push_batch_size || Instant::now() >= deadline {
+            if batch.len() >= backend.push_batch_size || Instant::now() >= deadline {
                 break;
             }
 
             tokio::select! {
-                _ = notify_enqueued.notified() => {}
-                _ = tokio::time::sleep_until(deadline) => break,
+                _ = backend.notify_enqueued.notified() => {}
+                _ = tokio::time::sleep_until(deadline.into()) => break,
             }
         }
 
@@ -56,38 +64,57 @@ pub async fn run_executor(instance: Arc<Instance>, batch_timeout: Duration) {
             continue;
         }
 
-        info!("Executor {}: pushing batch of {} requests", id, batch.len());
-
-        let push_body = PushBatch {
-            instance_id: id,
-            requests: batch
-                .into_iter()
-                .map(|r| PushRequest {
-                    request_id: r.request_id,
-                    payload: r.payload,
-                    kv_score: r.kv_score,
-                    total_input_tokens: r.total_input_tokens,
-                })
-                .collect(),
+        let body = PushBatch {
+            instance_id: backend.id,
+            requests: batch.iter().map(|r| r.as_wire()).collect(),
         };
 
-        let url = format!("{}/push", instance.server_addr);
+        info!(
+            "Executor {}: pushing {} request(s) to {}",
+            backend.id,
+            batch.len(),
+            push_url
+        );
 
-        match client.post(&url).json(&push_body).send().await {
-            Ok(resp) if resp.status().is_success() => {
-                info!("Executor {}: batch accepted by Usagi", id);
+        // FIXME: Here we wait a response from the backend. In certain cases, i.e. AWS Lambda,
+        // the answer is tied to the lifetime of the function. Hence, it can takes a long time
+        // and hit the timeout of the HTTP client. 
+        match client.post(&push_url).send_json(&body).await {
+            Ok(mut resp) if resp.status().is_success() => {
+                let _ = resp.body().await; // drain body so the connection returns to the pool
+                info!("Executor {}: batch accepted", backend.id);
             }
             Ok(resp) => {
-                warn!("Executor {}: Usagi returned {}", id, resp.status());
+                warn!(
+                    "Executor {}: backend returned {}, re-enqueueing {} request(s)",
+                    backend.id,
+                    resp.status(),
+                    batch.len()
+                );
+                backend.prepend_batch(batch).await;
+                tokio::time::sleep(PUSH_RETRY_DELAY).await;
                 continue;
             }
             Err(e) => {
-                error!("Executor {}: push failed: {}", id, e);
+                warn!(
+                    "Executor {}: push failed ({}), re-enqueueing {} request(s)",
+                    backend.id,
+                    e,
+                    batch.len()
+                );
+                backend.prepend_batch(batch).await;
+                tokio::time::sleep(PUSH_RETRY_DELAY).await;
                 continue;
             }
         }
 
-        notify_ready.notified().await;
-        info!("Executor {}: Usagi ready, starting next cycle", id);
+        // Wait for the backend to signal it has finished processing the batch.
+        let _ = &state; // keep state alive
+        backend.notify_ready.notified().await;
+
+        info!(
+            "Executor {}: backend ready, starting next cycle",
+            backend.id
+        );
     }
 }

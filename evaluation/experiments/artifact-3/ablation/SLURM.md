@@ -28,18 +28,18 @@ enroot import -x mount \
   podman://usagi-ngc
 ```
 
-Build the Magnet scheduler image:
+Build the Magnet scheduler image. The image contains `magnet-bin`, the `llm_kvcache_affinity.wasm` plugin, and the `least_loaded_tokens.wasm` plugin at `/opt/magnet/`. The build context must be the **repo root** so the Dockerfile can access `magnet/`, `evaluation/code/llm-kvcache-affinity/`, and `evaluation/code/least-loaded-tokens/`:
 
 ```bash
-podman build -t scheduler \
+podman build -t magnet \
   -f magnet/docker/Dockerfile \
-  magnet/
+  .
 ```
 
 ```bash
 enroot import -x mount \
-  -o $SCRATCH/ce-images/listener.sqsh \
-  podman://scheduler
+  -o $SCRATCH/ce-images/magnet.sqsh \
+  podman://magnet
 ```
 
 Build the Guidellm 0.3.1 image:
@@ -62,19 +62,19 @@ Submit the jobs from the `ablation/` directory.
 For the Hybrid Push-Pull + Least Loaded routing:
 
 ```bash
-sbatch --parsable -A a-g200 -p normal scripts/run_job_kvcache_listener-small-hybrid-ll.sh
+sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet_hybrid_ll.sh
 ```
 
 For the Hybrid Push-Pull + Precise routing:
 
 ```bash
-sbatch --parsable -A a-g200 -p normal scripts/run_job_kvcache_listener-small-hybrid-precise.sh
+sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet_hybrid_precise.sh
 ```
 
 For the Only Push + Least Loaded routing:
 
 ```bash
-sbatch --parsable -A a-g200 -p normal scripts/run_job_kvcache_listener-small-only-push-ll.sh
+sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet_only_push_ll.sh
 ```
 
 To submit all variants at once:

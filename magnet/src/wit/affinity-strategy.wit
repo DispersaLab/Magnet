@@ -1,0 +1,61 @@
+package magnet:affinity@0.1.0;
+
+/// State storage exposed by the host to plugins.
+/// Plugins use this to track per-instance cache or context data.
+interface host-state {
+    /// Read a value from this instance's KV map.
+    query:  func(instance-id: u32, key: list<u8>) -> option<list<u8>>;
+    /// Write or overwrite a value.
+    store:  func(instance-id: u32, key: list<u8>, value: list<u8>);
+    /// Remove a key.
+    delete: func(instance-id: u32, key: list<u8>);
+    /// Clear the entire map for an instance (e.g. on backend restart).
+    clear:  func(instance-id: u32);
+    /// Atomically insert (key,value) only if key is absent. Returns none on first
+    /// write (caller wins), or the pre-existing value without overwriting it.
+    test-and-set: func(instance-id: u32, key: list<u8>, value: list<u8>) -> option<list<u8>>;
+}
+
+/// Core affinity interface that every plugin must export.
+interface affinity {
+    /// Current active cost accumulated on a backend instance.
+    record instance-load {
+        instance-id: u32,
+        active-cost: u64,
+    }
+
+    /// Scored candidate returned by the plugin.
+    /// Magnet picks the entry with the highest score, then adds `cost`
+    /// to that backend's active-load counter for the lifetime of the response.
+    record instance-score {
+        instance-id: u32,
+        score: f64,
+        cost: u64,
+    }
+
+    /// Called once by the host right after a plugin instance is created
+    /// (and again after a trapped instance is replaced). Use it to eagerly
+    /// build expensive per-instance state — tokenizers, compiled templates —
+    /// so the first `score-instances` call does not pay a cold-start cost.
+    /// Implementations with no such state may leave this empty.
+    init: func();
+
+    /// Called for every incoming request to rank backends.
+    /// Higher score = more preferred. The plugin receives the current
+    /// accumulated cost per backend so it can factor in existing load.
+    score-instances: func(
+        headers: list<tuple<string, string>>,
+        body: list<u8>,
+        instance-loads: list<instance-load>,
+    ) -> list<instance-score>;
+
+    /// Called when a raw event arrives from a backend transport
+    /// (e.g. HTTP push, ZMQ). The plugin interprets the bytes and
+    /// updates its per-instance state via the host-state imports.
+    on-backend-event: func(instance-id: u32, payload: list<u8>);
+}
+
+world affinity-plugin {
+    import host-state;
+    export affinity;
+}

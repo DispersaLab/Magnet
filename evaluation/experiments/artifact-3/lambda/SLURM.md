@@ -28,18 +28,18 @@ enroot import -x mount \
   podman://usagi-ngc
 ```
 
-Build the Magnet Scheduler image:
+Build the Magnet Scheduler image. The image contains `magnet-bin` and the `llm_kvcache_affinity.wasm` plugin at `/opt/magnet/`. The build context must be the **repo root** so the Dockerfile can access both `magnet/` and `evaluation/code/llm-kvcache-affinity/`:
 
 ```bash
-podman build -t scheduler \
+podman build -t magnet \
   -f magnet/docker/Dockerfile \
-  magnet/
+  .
 ```
 
 ```bash
 enroot import -x mount \
-  -o $SCRATCH/ce-images/listener.sqsh \
-  podman://scheduler
+  -o $SCRATCH/ce-images/magnet.sqsh \
+  podman://magnet
 ```
 
 Build the Guidellm 0.3.1 image:
@@ -62,7 +62,7 @@ Prepare the dataset following the [README.md](README.md) instructions before sub
 Submit the job from the `lambda/` directory. All four λ configurations run in parallel within a single SLURM job (24 nodes total):
 
 ```bash
-sbatch --parsable -A a-g200 -p normal script/run_job_kvcache_listener.sh
+sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet.sh
 ```
 
 ## Analyse and Plot the Data

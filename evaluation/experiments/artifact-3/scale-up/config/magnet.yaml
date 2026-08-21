@@ -1,0 +1,42 @@
+log_level: "info"
+listen_addr: "0.0.0.0"
+listen_port: 8080
+dispatch_mode: push_pull
+
+# Batch parameters
+push_batch_size: 256
+pull_batch_size: 32
+push_batch_timeout_ms: 10
+pull_timeout_ms: 5000
+
+# Scheduling endpoint paths — match the paths used by load-generator and usagi.
+request_paths:
+  - "/api/v1/completions"
+  - "/api/v1/chat/completions"
+passthrough_paths:
+  - "/api/v1/models"
+
+# KV-cache affinity plugin — bundled in the magnet container image.
+plugin:
+  affinity_plugin: "/opt/magnet/llm_kvcache_affinity.wasm"
+  wasm_pool_size: 8
+  affinity_plugin_timeout_ms: 5000
+  wasi_env:
+    PYTHON_HASH_SEED: "42"
+    KV_BLOCK_SIZE: "16"
+    LOAD_PENALTY: "${LOAD_PENALTY}"
+    TOKENIZER_PATH: "${TOKENIZER_PATH}"
+    TOKENIZER_CONFIG_PATH: "${TOKENIZER_CONFIG_PATH}"
+  wasi_dirs:
+    "${TOKENIZER_DIR}": "${TOKENIZER_DIR}"
+
+# ZMQ transport.
+# vLLM binds PUB (live events) on port 5557 and REP (replay) on port 5558.
+# These are two different socket types: PUB/SUB and REQ/REP must not share a port.
+event_transport:
+  type: zmq
+  pub_port: 5557
+  replay_port: 5558
+
+# backends: not listed here — passed via --backend CLI flags in the SLURM script.
+backends: []

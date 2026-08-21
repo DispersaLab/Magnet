@@ -1,0 +1,5 @@
+examples/social-network/deps/DeathStarBench/
+target/
+.git/
+examples/social-network/logs/
+*.sqsh

@@ -1,0 +1,110 @@
+listen_addr: "0.0.0.0"
+listen_port: 8080
+
+# direct:    proxy forwards each request immediately to the chosen backend.
+# push_pull: requests are queued; backends pull batches via POST /api/pull/{backend_id}
+#            and stream results back via POST /api/complete/{request_id}.
+dispatch_mode: direct
+
+# ── Request path routing ──────────────────────────────────────────────────────
+
+# HTTP paths that trigger the scheduling/routing logic.
+# All listed paths are registered and handled identically.
+# Default: ["/request"]. For LLM experiments use the OpenAI-compatible paths:
+request_paths:
+  - "/request"
+  # - "/api/v1/completions"
+  # - "/api/v1/chat/completions"
+
+# HTTP paths proxied directly to the first active backend without scheduling.
+# Use for read-only endpoints that any backend can serve (models list, etc.).
+passthrough_paths: []
+  # - "/api/v1/models"
+  # - "/v1/models"
+
+# ── Push-pull tuning ──────────────────────────────────────────────────────────
+
+push_batch_size: 16          # max requests buffered before pushing to a backend
+push_batch_timeout_ms: 100   # max wait time (ms) before flushing an incomplete batch
+pull_batch_size: 1           # max requests returned per POST /api/pull/{backend_id} call
+pull_timeout_ms: 5000        # long-poll timeout (ms) when the queue is empty
+
+log_level: info  # error | warn | info | debug | trace
+
+# Maximum HTTP request body size in bytes (default: 67108864 = 64 MiB).
+# Raise for large request payloads (e.g. base64-encoded images).
+max_body_size: 67108864
+
+# ── Auto-scaling ─────────────────────────────────────────────────────────────
+
+scaling:
+  enabled: false            # default off; set to true to enable auto-scaling
+  scale_up_threshold: 100000   # activate next backend when ALL active have cost >= this
+  scale_down_threshold: 0.2    # deactivate last backend when avg cost < threshold * scale_up_threshold
+  # initial_active: 1          # start with N backends active (default: all)
+
+# ── WASM affinity plugin ──────────────────────────────────────────────────────
+
+# Omit this whole section to use the built-in no-op strategy (uniform routing).
+# WIT definition: src/wit/affinity-strategy.wit
+# Built-in plugins: plugins/round-robin, plugins/least-loaded
+plugin:
+  affinity_plugin: "./plugins/target/wasm32-wasip2/release/round_robin.wasm"
+  # Number of concurrent WASM instances (default: 1).
+  # Increase if score_instances or on_backend_event are called at high concurrency.
+  wasm_pool_size: 4
+  # Cancel plugin calls exceeding this limit (ms); treat as no-affinity (default: 5000).
+  affinity_plugin_timeout_ms: 5000
+  # Environment variables injected into the WASM plugin's WASI context.
+  # Used by the llm-kvcache-affinity plugin:
+  wasi_env: {}
+    # PYTHON_HASH_SEED: "42"        # required: must match PYTHONHASHSEED on vLLM
+    # KV_BLOCK_SIZE: "16"           # default 16, must match --block-size on vLLM
+    # LOAD_PENALTY: "0.1"           # default 0.1
+    # TOKENIZER_PATH: "/path/to/tokenizer.json"
+    # TOKENIZER_CONFIG_PATH: "/path/to/tokenizer_config.json"
+
+# ── Backend configuration ─────────────────────────────────────────────────────
+
+backends:
+  - addr: "http://worker1:8000"
+    name: "gpu1"                 # optional label (shown in logs); defaults to the address
+    endpoint: "/process"         # required in direct mode; path forwarded to backend
+    # push_endpoint: "/push"     # push-pull mode (default: /push)
+    # health_endpoint: "/health" # for GET /health probing (default: /health)
+    #                            # vLLM/Usagi backends: use "/v1/health"
+    # zmq_pub_addr: "tcp://worker1:5557"   # ZMQ PUB address for KV-cache events
+    # zmq_replay_addr: "tcp://worker1:5558" # ZMQ REQ address for event replay
+
+  - addr: "http://worker2:8000"
+    name: "gpu2"
+    endpoint: "/process"
+
+# ── Event transport ───────────────────────────────────────────────────────────
+
+# How the scheduler receives cache events from backends.
+# Options: none (default) | http | poll | zmq
+#
+# none: no events; on_backend_event is never called.
+event_transport:
+  type: none
+
+# http: backends call POST /event/{backend_id} on the scheduler.
+# event_transport:
+#   type: http
+
+# poll: scheduler polls GET /events on each backend at a fixed interval.
+# event_transport:
+#   type: poll
+#   interval_ms: 500
+
+# zmq: scheduler subscribes to each backend's ZMQ PUB socket.
+# For each backend, connects SUB to {zmq_pub_addr or host:pub_port}.
+# Optionally replays missed events on startup via the REQ socket.
+# Requires VLLM_KV_EVENTS_USE_INT_BLOCK_HASHES=1 on vLLM.
+# event_transport:
+#   type: zmq
+#   pub_port: 5557               # default ZMQ PUB port (overridable per-backend via zmq_pub_addr)
+#   replay_port: 5558            # optional: ZMQ REQ port for replay on startup
+#   connect_timeout_ms: 60000    # connect timeout for SUB/REQ sockets (default: 60000)
+#   max_retries: 0               # max connect attempts for SUB/REQ; 0 = retry forever (default: 0)

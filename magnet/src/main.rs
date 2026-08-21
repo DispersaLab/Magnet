@@ -1,333 +1,155 @@
-//! KV-cache aware scheduler for vLLM.
-//!
-//! Starts an actix-web reverse proxy that routes OpenAI-compatible requests
-//! to the vLLM worker with the longest matching KV-cache prefix.
-
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
+use std::time::Duration;
 
 use actix_web::{App, HttpServer, web};
-use clap::{Parser, ValueEnum};
+use clap::Parser;
 use log::info;
-use tokio::signal;
-
-use scheduler::{
-    api::endpoints,
-    cache_affinity::index::CacheIndex,
-    routing::metrics::MetricsCollector,
-    routing::{
-        instance::Instance,
-        routing::{self, DispatchMode, RoutingPolicy, ScalingConfig, State, spawn_executors},
-    },
+use magnet::{
+    affinity::{NoopAffinityStrategy, wasm::WasmAffinityStrategy},
+    api,
+    routing::{executor::spawn_executors, state::AppState},
+    transport,
+    utils::{cli::Cli, config::Config},
 };
 
-/// Routing policy determines how incoming requests are matched to instances
-#[derive(Debug, Clone, ValueEnum)]
-enum PolicyArg {
-    /// KV-cache prefix-aware routing.
-    Precise,
-    /// Uniform random routing (baseline).
-    Random,
-    /// Load-aware routing (least loaded server).
-    LoadAware,
-}
-
-/// CLI arguments.
-#[derive(Parser, Debug)]
-#[command(author, version, about = "KV-cache aware scheduler for vLLM")]
-struct Args {
-    /// vLLM worker addresses, e.g. `192.168.1.10` (one per worker).
-    #[arg(short, long, required = true)]
-    server_addrs: Vec<String>,
-
-    /// Server port exposed by vLLM workers
-    #[arg(long, default_value_t = 8000)]
-    server_port: u16,
-
-    /// URL path prefix for vLLM workers, e.g. `/api` if workers are at `http://192.168.1.10:8000/api`.
-    #[arg(long, default_value = "/api")]
-    server_prefix: String,
-
-    /// Model id on HuggingFace Hub or absolute local path.
-    /// Required when --policy=precise or --policy=load-aware.
-    #[arg(
-        long,
-        required_if_eq("policy", "precise"),
-        required_if_eq("policy", "load-aware")
-    )]
-    model: Option<String>,
-
-    /// ZMQ SUB port (vLLM publishes KV events here).
-    #[arg(long, default_value_t = 5557)]
-    pub_port: u16,
-
-    /// ZMQ REQ port (replay / history).
-    #[arg(long, default_value_t = 5558)]
-    replay_port: u16,
-
-    /// HTTP port this proxy listens on.
-    #[arg(long, default_value_t = 8080)]
-    http_port: u16,
-
-    /// PYTHONHASHSEED used by the vLLM process.
-    /// Must be a fixed integer for hashes to be reproducible.
-    /// Required when --policy=precise or --policy=pull.
-    #[arg(long, required_if_eq("policy", "precise"))]
-    python_hash_seed: Option<String>,
-
-    /// KV block size — must match the vLLM `--block-size` setting.
-    #[arg(long, default_value_t = 16)]
-    kv_cache_block_size: usize,
-
-    /// Max batch size for push scheduling (number of requests an Executor accumulates before pushing to Usagi).
-    #[arg(long, default_value_t = 16)]
-    push_batch_size: usize,
-
-    /// Maximum time (ms) an Executor waits to accumulate a push batch in pull scheduling mode.
-    #[arg(long, default_value_t = 100, visible_alias = "push-batch-timeout-ms")]
-    push_batch_timeout_ms: u64,
-
-    /// Max number of requests returned by GET /api/pull per call (pull batch size seen by Usagi).
-    #[arg(long, default_value_t = 1)]
-    pull_batch_size: usize,
-
-    /// Routing policy: precise | random | load-aware
-    #[arg(long, required = true)]
-    policy: String,
-
-    /// Dispatch mode: direct | push-pull (default: direct)
-    #[arg(long, default_value = "direct")]
-    mode: String,
-
-    /// How often (seconds) to print per-instance cache stats.
-    #[arg(long, default_value_t = 30)]
-    summary_interval_secs: u64,
-
-    /// Long-polling timeout (ms) for GET /api/pull when the queue is empty.
-    #[arg(long, default_value_t = 5000)]
-    pull_timeout_ms: u64,
-
-    /// Random seed for load-balancing tie-breaking.
-    #[arg(long, default_value_t = 42)]
-    seed: u64,
-
-    /// Load penalty for cache-aware routing (how much to penalize servers with more active tokens).
-    #[arg(long, default_value_t = 0.1)]
-    load_penalty: f64,
-
-    /// Enable per-request metrics collection (TTFT, latency, serving instance).
-    #[arg(long, default_value_t = false)]
-    metrics: bool,
-
-    /// Directory where metrics CSV files are written (used with --metrics).
-    #[arg(long, default_value = ".")]
-    metrics_dir: String,
-
-    /* Scaling options */
-    /// Enable scaling mode, where the scheduler can automatically scale the number of vLLM worker instances up/down based on load.
-    #[arg(long, default_value_t = false)]
-    scaling: bool,
-
-    /// Maximum number of active tokens per instance before it is considered overloaded.
-    #[arg(long, default_value_t = 100_000)]
-    max_tokens_per_instance: usize,
-
-    /// Scale down threshold: if the average number of active tokens per instance falls below this fraction of max_tokens_per_instance, the scheduler can scale down (remove) an instance.
-    #[arg(long, default_value_t = 0.2)]
-    scale_down_threshold: f64,
-
-    /// Number of instances that start as active for routing (rest are standby for scaling).
-    /// Defaults to the total number of server_addrs (all active).
-    #[arg(long)]
-    initial_active: Option<usize>,
-}
+mod allocator;
 
 #[actix_web::main]
-async fn main() -> std::io::Result<()> {
+#[hotpath::main(percentiles = [50, 90, 95, 99, 100], report = "all")]
+async fn main() -> anyhow::Result<()> {
+    #[cfg(feature = "dhat-heap")]
+    let _profiler = dhat::Profiler::new_heap();
+
+    #[cfg(feature = "memory-profiling")]
+    let _memory_profile_guard = magnet::affinity::wasm::start_memory_profiling();
+
+    hotpath::tokio_runtime!();
+    let cli = Cli::parse();
+
+    let mut cfg = Config::from_file(&cli.config)?;
+    cfg.apply_cli_overrides(&cli);
+    cfg.validate()?;
+
+    let log_level = cfg.log_level.as_deref().unwrap_or("info");
+    unsafe { std::env::set_var("RUST_LOG", log_level) };
     env_logger::init();
 
-    let args = Args::parse();
+    info!(
+        "Config loaded: {} backend(s), mode={:?}, listen={}:{}",
+        cfg.backends.len(),
+        cfg.dispatch_mode,
+        cfg.listen_addr,
+        cfg.listen_port,
+    );
+    for (i, b) in cfg.backends.iter().enumerate() {
+        info!(
+            "  backend[{}]: {}{}",
+            i,
+            b.addr,
+            b.name
+                .as_deref()
+                .map(|n| format!(" ({})", n))
+                .unwrap_or_default()
+        );
+    }
+    info!("  request_paths: {:?}", cfg.request_paths);
+    info!("  max_body_size: {} bytes", cfg.max_body_size);
+    if !cfg.passthrough_paths.is_empty() {
+        info!("  passthrough_paths: {:?}", cfg.passthrough_paths);
+    }
+    if cfg.scaling.enabled {
+        info!(
+            "  scaling: enabled, scale_up={}, scale_down_threshold={:.2}, initial_active={:?}",
+            cfg.scaling.scale_up_threshold,
+            cfg.scaling.scale_down_threshold,
+            cfg.scaling.initial_active,
+        );
+    }
 
-    let routing_policy = match args.policy.as_str() {
-        "precise" => RoutingPolicy::PreciseRouting,
-        "random" => RoutingPolicy::Random,
-        "load-aware" => RoutingPolicy::LoadAwareRouting,
-        _ => {
-            eprintln!(
-                "Invalid routing policy: {}. Valid values: precise, random, load-aware",
-                args.policy
+    #[cfg(feature = "wasm-profiling")]
+    let mut wasm_finalizer: Option<std::sync::Arc<WasmAffinityStrategy>> = None;
+
+    let affinity: Arc<dyn magnet::affinity::AffinityStrategy> = match &cfg.plugin {
+        Some(plugin) => {
+            info!(
+                "Loading affinity plugin: {} (pool_size={})",
+                plugin.affinity_plugin, plugin.wasm_pool_size
             );
-            std::process::exit(1);
-        }
-    };
-
-    let dispatch_mode = match args.mode.as_str() {
-        "direct" => DispatchMode::DirectForwarding,
-        "push-pull" => DispatchMode::PushPull,
-        _ => {
-            eprintln!(
-                "Invalid dispatch mode: {}. Valid values: direct, push-pull",
-                args.mode
+            let wasm = Arc::new(
+                WasmAffinityStrategy::new(
+                    &plugin.affinity_plugin,
+                    plugin.wasm_pool_size,
+                    plugin.affinity_plugin_timeout_ms,
+                    &plugin.wasi_env,
+                    &plugin.wasi_dirs,
+                )
+                .await?,
             );
-            std::process::exit(1);
-        }
-    };
-
-    let server_ips = args.server_addrs;
-    let server_addrs: Vec<String> = server_ips
-        .clone()
-        .into_iter()
-        .map(|ip| format!("http://{}:{}{}", ip, args.server_port, args.server_prefix))
-        .collect();
-
-    // Build CacheIndex based on routing policy.
-    let cache_index = match routing_policy {
-        RoutingPolicy::Random => None,
-
-        RoutingPolicy::LoadAwareRouting => {
-            let model = args.model.as_deref().unwrap_or_else(|| {
-                eprintln!("--model is required for load-aware routing");
-                std::process::exit(1);
-            });
-            let index = CacheIndex::only_tokenizer(model).await.unwrap_or_else(|e| {
-                eprintln!("Failed to initialize tokenizer for LoadAwareRouting: {e}");
-                std::process::exit(1);
-            });
-            Some(index)
-        }
-
-        RoutingPolicy::PreciseRouting => {
-            let model = args.model.as_deref().unwrap_or_else(|| {
-                eprintln!("--model is required for precise routing");
-                std::process::exit(1);
-            });
-            let seed = args.python_hash_seed.as_deref().unwrap_or_else(|| {
-                eprintln!("--python-hash-seed is required for precise routing");
-                std::process::exit(1);
-            });
-
-            let index = CacheIndex::new(model, args.kv_cache_block_size, seed)
-                .await
-                .unwrap_or_else(|e| {
-                    eprintln!("Failed to initialize CacheIndex: {e}");
-                    std::process::exit(1);
-                });
-
-            // Register one instance per worker address.
-            let kv_metrics_dir = if args.metrics {
-                Some(std::path::PathBuf::from(&args.metrics_dir))
-            } else {
-                None
-            };
-            for addr in &server_ips {
-                let id = index
-                    .add_instance(
-                        addr,
-                        args.pub_port,
-                        args.replay_port,
-                        "", // empty topic = subscribe to all
-                        Some(args.summary_interval_secs),
-                        kv_metrics_dir.clone(),
-                    )
-                    .await;
-                info!("Registered instance {} -> {}", id, addr);
+            #[cfg(feature = "memory-profiling")]
+            magnet::affinity::wasm::affinity_pool_init_completed();
+            #[cfg(feature = "wasm-profiling")]
+            {
+                wasm_finalizer = Some(Arc::clone(&wasm));
             }
-
-            Some(index)
+            wasm
+        }
+        None => {
+            info!("No affinity plugin configured, using no-op strategy");
+            Arc::new(NoopAffinityStrategy)
         }
     };
 
-    // Build metrics collector (optional).
-    let metrics = if args.metrics {
-        let dir = std::path::Path::new(&args.metrics_dir);
-        match MetricsCollector::new(dir) {
-            Ok(m) => Some(std::sync::Arc::new(m)),
-            Err(e) => {
-                eprintln!("Failed to initialize metrics collector: {e}");
-                std::process::exit(1);
-            }
-        }
-    } else {
-        None
-    };
+    let state = web::Data::new(AppState::from_config(&cfg, affinity));
 
-    // Build per-instance objects.
-    let total = server_addrs.len();
-    let initial_active = args.initial_active.unwrap_or(total).min(total).max(1);
-
-    let instances: Vec<Arc<Instance>> = server_addrs
-        .iter()
-        .enumerate()
-        .map(|(id, addr)| {
-            let inst = match dispatch_mode {
-                DispatchMode::PushPull => Instance::new_pushpull(
-                    id,
-                    addr.clone(),
-                    args.push_batch_size,
-                    args.pull_batch_size,
-                ),
-                DispatchMode::DirectForwarding => Instance::new_direct(id, addr.clone()),
-            };
-            Arc::new(inst)
-        })
-        .collect();
-
-    let scaling = ScalingConfig {
-        enabled: args.scaling,
-        max_tokens_per_instance: args.max_tokens_per_instance,
-        scale_down_threshold: args.scale_down_threshold,
-    };
-
-    // Build shared State.
-    let state = web::Data::new(State::new(
-        routing_policy,
-        dispatch_mode,
-        instances,
-        initial_active,
-        args.seed,
-        args.load_penalty,
-        args.kv_cache_block_size,
-        cache_index,
-        Duration::from_millis(args.pull_timeout_ms),
-        metrics,
-        scaling,
-    ));
-
-    // Spawn executor tasks for PushPull mode.
-    let batch_timeout = Duration::from_millis(args.push_batch_timeout_ms);
+    let batch_timeout = Duration::from_millis(cfg.push_batch_timeout_ms);
     spawn_executors(&state, batch_timeout);
+    transport::start_transport(&cfg.event_transport, &state, &cfg.backends);
 
-    // Start actix-web server.
-    let http_port = args.http_port;
-    let n_instances = state.n_instances();
-    let server = HttpServer::new(move || {
-        App::new()
+    let listen_host = cfg.listen_addr.clone();
+    let listen_port = cfg.listen_port;
+    info!("Starting server on {}:{}", listen_host, listen_port);
+
+    let event_transport = cfg.event_transport.clone();
+    let request_paths = cfg.request_paths.clone();
+    let passthrough_paths = cfg.passthrough_paths.clone();
+    let max_body_size = cfg.max_body_size;
+
+    HttpServer::new(move || {
+        let mut app = App::new()
             .app_data(state.clone())
-            .service(endpoints::chat_completions_handler)
-            .service(endpoints::completions_handler)
-            .service(endpoints::models)
-            .service(endpoints::health)
-            .service(endpoints::pull_batch)
-            .service(endpoints::complete_request)
-            .service(endpoints::batch_complete)
-            .configure(|cfg| routing::register_proxy_routes(cfg, n_instances))
+            .app_data(web::PayloadConfig::default().limit(max_body_size))
+            // Fixed-path scheduler endpoints (PushPull protocol).
+            .service(api::endpoints::pull_batch)
+            .service(api::endpoints::complete_request)
+            .service(api::endpoints::batch_ready)
+            .service(api::endpoints::health)
+            .service(api::endpoints::metrics)
+            .configure(|sc| transport::configure_routes(&event_transport, sc));
+
+        // Register the scheduling handler on every configured request path.
+        for path in &request_paths {
+            app = app.route(path, web::post().to(api::endpoints::handle_request));
+        }
+
+        // Register passthrough handler on every configured passthrough path.
+        for path in &passthrough_paths {
+            app = app.route(path, web::route().to(api::endpoints::passthrough_handler));
+        }
+
+        app
     })
-    .bind_auto_h2c(("0.0.0.0", http_port))?
+    .bind_auto_h2c((listen_host.as_str(), listen_port))?
     .tcp_nodelay(true)
     .max_connection_rate(1024)
     .max_connections(100_000)
     .keep_alive(Duration::from_secs(600))
-    .run();
+    .run()
+    .await?;
 
-    let handle = server.handle();
-
-    tokio::select! {
-        result = server => { result?; }
-        _ = signal::ctrl_c() => {
-            info!("Ctrl-C received, shutting down...");
-            handle.stop(true).await;
-        }
+    #[cfg(feature = "wasm-profiling")]
+    if let Some(wasm) = wasm_finalizer {
+        wasm.finalize_profiles().await;
     }
 
-    info!("Server has shut down gracefully");
     Ok(())
 }

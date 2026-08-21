@@ -80,7 +80,7 @@ def prepare_data(df):
     df['Successful Requests'] = (df['Total Requests'] - errored - incomplete).clip(lower=0)
     return df
 
-def compute_weighted_stats(df, val_col, weight_col='Successful Requests', ddof=0):
+def compute_weighted_stats(df, val_col, weight_col='Successful Requests', ddof=1):
     valid = df.dropna(subset=[val_col, weight_col])
     if valid.empty or valid[weight_col].sum() == 0:
         return np.nan, np.nan
@@ -107,7 +107,7 @@ def aggregate_across_runs(df):
             'Total Time per output token ms mean':    'Total Time per output token ms std dev'
         }
         for m, s in l_cols.items():
-            res[m], res[s] = compute_weighted_stats(group, m, weight_col='Successful Requests', ddof=0)
+            res[m], res[s] = compute_weighted_stats(group, m, weight_col='Successful Requests', ddof=1)
 
         # Throughput metrics — time-consistent mean + inter-run std dev (ddof=1)
         for c in ['Total Requests per second mean', 'Total Tokens per second mean']:
@@ -155,6 +155,162 @@ def aggregate_across_runs(df):
         return pd.Series(res)
 
     return df.groupby(['Strategy', 'window_id']).apply(agg_group).reset_index()
+
+# --- LOAD IMBALANCE (from Usagi per-instance --metrics logs) ---
+
+def load_metrics_for_lbr(root_dir):
+    """For each server instance (metrics_N/ subdir) aggregate requests and tokens.
+
+    Returns a DataFrame with columns:
+      Strategy, Run, Server, RequestCount, PromptTokens, CompletionTokens.
+    """
+    records = []
+    for strategy in os.listdir(root_dir):
+        strat_path = os.path.join(root_dir, strategy)
+        if not os.path.isdir(strat_path):
+            continue
+        for run_job in os.listdir(strat_path):
+            run_path = os.path.join(strat_path, run_job)
+            if not os.path.isdir(run_path):
+                continue
+            for server_id in range(1, 5):
+                metrics_dir = os.path.join(run_path, f"metrics_{server_id}")
+                if not os.path.isdir(metrics_dir):
+                    continue
+                total_rows = 0
+                prompt_tokens = 0
+                completion_tokens = 0
+                for csv_file in glob.glob(os.path.join(metrics_dir, "*.csv")):
+                    try:
+                        df = pd.read_csv(csv_file)
+                        total_rows += len(df)
+                        if 'prompt_tokens' in df.columns:
+                            prompt_tokens += df['prompt_tokens'].sum()
+                        if 'completion_tokens' in df.columns:
+                            completion_tokens += df['completion_tokens'].sum()
+                    except Exception as e:
+                        print(f"Warning: Could not load {csv_file}: {e}")
+                if total_rows > 0:
+                    records.append({
+                        'Strategy': strategy,
+                        'Run': run_job,
+                        'Server': server_id,
+                        'RequestCount': total_rows,
+                        'PromptTokens': prompt_tokens,
+                        'CompletionTokens': completion_tokens,
+                    })
+    if not records:
+        print("Warning: No metrics_N/ directories with CSV data found.")
+        return pd.DataFrame()
+    return pd.DataFrame(records)
+
+
+def compute_lbr(lbr_data):
+    """LIR = max_load / mean_load across servers per (Strategy, Run).
+
+    Computes LIR for requests, prompt tokens, completion tokens, and total tokens.
+    LIR = 1.0 means perfect balance; higher means more skew.
+    """
+    records = []
+    for (strat, run), group in lbr_data.groupby(['Strategy', 'Run']):
+        def _lbr(col):
+            vals = group[col]
+            return vals.max() / vals.mean() if vals.mean() > 0 else np.nan
+
+        records.append({
+            'Strategy': strat,
+            'Run': run,
+            'LBR_requests':    _lbr('RequestCount'),
+            'LBR_prompt':      _lbr('PromptTokens') if 'PromptTokens' in group else np.nan,
+            'LBR_completion':  _lbr('CompletionTokens') if 'CompletionTokens' in group else np.nan,
+            'LBR_total':       (group['PromptTokens'] + group['CompletionTokens']).max() /
+                               (group['PromptTokens'] + group['CompletionTokens']).mean()
+                               if 'PromptTokens' in group and
+                                  (group['PromptTokens'] + group['CompletionTokens']).mean() > 0
+                               else np.nan,
+        })
+    return pd.DataFrame(records)
+
+
+def plot_load_ratio(lbr_df, color_map, output_path):
+    """2×2 summary plot (requests, prompt, completion, total tokens) + per-run plots."""
+    strategies = sorted(lbr_df['Strategy'].unique())
+    runs_by_strategy = {
+        strat: sorted(lbr_df[lbr_df['Strategy'] == strat]['Run'].unique())
+        for strat in strategies
+    }
+    n_runs = max(len(v) for v in runs_by_strategy.values()) if runs_by_strategy else 0
+    base_path = output_path.replace('.pdf', '')
+    x = np.arange(len(strategies))
+    w = 0.6
+
+    lbr_metrics = [
+        ('LBR_requests',   'LIR Requests'),
+        ('LBR_prompt',     'LIR Prompt tokens'),
+        ('LBR_completion', 'LIR Completion tokens'),
+        ('LBR_total',      'LIR Total tokens'),
+    ]
+    handles = [plt.Rectangle((0, 0), 1, 1, color=color_map[s]) for s in strategies]
+
+    # Per-run plots (one 2×2 figure per run)
+    for run_idx in range(n_runs):
+        fig, axes = plt.subplots(2, 2, figsize=(7.0, 5.0))
+        for ax, (col, title) in zip(axes.flat, lbr_metrics):
+            for i, strat in enumerate(strategies):
+                runs = runs_by_strategy[strat]
+                if run_idx >= len(runs):
+                    continue
+                row = lbr_df[(lbr_df['Strategy'] == strat) & (lbr_df['Run'] == runs[run_idx])]
+                if row.empty or col not in row.columns:
+                    continue
+                ax.bar(i, row[col].values[0], w, color=color_map[strat])
+            ax.axhline(1.0, color='black', lw=0.8, ls='--', alpha=0.6)
+            ax.set_xticks(x)
+            ax.set_xticklabels(['' for _ in strategies])
+            ax.set_ylabel('LIR')
+            ax.set_title(title)
+            ax.grid(True, axis='y', ls='--', lw=0.5, alpha=0.7)
+        fig.legend(handles, strategies, loc='lower center', bbox_to_anchor=(0.5, 0.01),
+                   ncol=(len(strategies) + 1) // 2, frameon=False)
+        fig.tight_layout(rect=[0, 0.08, 1, 1])
+        fig.savefig(f'{base_path}_run{run_idx + 1}.pdf')
+        plt.close()
+
+    # Summary plot: mean ± sample std across runs
+    fig, axes = plt.subplots(2, 2, figsize=(7.0, 5.0))
+    for ax, (col, title) in zip(axes.flat, lbr_metrics):
+        for i, strat in enumerate(strategies):
+            vals = lbr_df[lbr_df['Strategy'] == strat][col].dropna().values
+            if len(vals) == 0:
+                continue
+            mean = vals.mean()
+            err  = vals.std(ddof=1) if len(vals) > 1 else 0.0
+            ax.bar(i, mean, w, color=color_map[strat], yerr=err, capsize=3, error_kw={'lw': 0.8})
+        ax.axhline(1.0, color='black', lw=0.8, ls='--', alpha=0.6)
+        ax.set_xticks(x)
+        ax.set_xticklabels(['' for _ in strategies])
+        ax.set_ylabel('LIR')
+        ax.set_title(f'{title} (mean ± s)')
+        ax.grid(True, axis='y', ls='--', lw=0.5, alpha=0.7)
+    fig.legend(handles, strategies, loc='lower center', bbox_to_anchor=(0.5, 0.01),
+               ncol=min(len(strategies), 3), title="Strategy", frameon=False)
+    fig.tight_layout(rect=[0, 0.08, 1, 1])
+    fig.savefig(f'{base_path}_summary.pdf')
+    plt.close()
+
+    print("\nLoad Imbalance Ratio (LIR = max / mean, 1.0 = perfect):")
+    header = f"  {'Strategy':<30} {'Requests':>10} {'Prompt tok':>12} {'Compl tok':>12} {'Total tok':>12}"
+    print(header)
+    print("  " + "-" * (len(header) - 2))
+    for strat in strategies:
+        row = lbr_df[lbr_df['Strategy'] == strat]
+        def _fmt(col):
+            v = row[col].dropna().values
+            if len(v) == 0: return "  N/A"
+            m = v.mean()
+            e = v.std(ddof=1) if len(v) > 1 else 0.0
+            return f"{m:.3f}±{e:.3f}"
+        print(f"  {strat:<30} {_fmt('LBR_requests'):>10} {_fmt('LBR_prompt'):>12} {_fmt('LBR_completion'):>12} {_fmt('LBR_total'):>12}")
 
 # --- PLOTTING ---
 
@@ -235,6 +391,14 @@ def analyze_directory(root_dir, output_prefix="comparison"):
     fig.tight_layout(rect=[0, 0.15, 1, 1])
     fig.savefig(f'{output_prefix}_tpot.pdf', bbox_inches='tight'); plt.close()
 
+    # 4. Load Imbalance Ratio (LIR) from per-server Usagi metrics (metrics_N/)
+    print("Loading per-server metrics for LIR...")
+    lbr_data = load_metrics_for_lbr(root_dir)
+    if not lbr_data.empty:
+        plot_load_ratio(compute_lbr(lbr_data), color_map, f'{output_prefix}_load_ratio.pdf')
+        print("  -> LIR per-run + summary plots saved.")
+    else:
+        print("  -> Skipping LIR plots (no metrics_N/ files found).")
 
     # --- PRINT PER-WINDOW SUMMARIES ---
     print(f"\n{'#'*70}\nPER-WINDOW AGGREGATED METRICS\n{'#'*70}")
@@ -265,10 +429,10 @@ def analyze_directory(root_dir, output_prefix="comparison"):
         for _, run_data in data.groupby('Run'):
             rec = {}
             # Latency: weighted by Successful Requests
-            rec['TTFT'], _    = compute_weighted_stats(run_data, 'Total Time to first token ms mean',   weight_col='Successful Requests', ddof=0)
-            rec['Latency'], _ = compute_weighted_stats(run_data, 'Total Request latency mean',          weight_col='Successful Requests', ddof=0)
-            rec['ITL'], _     = compute_weighted_stats(run_data, 'Total Inter token latency ms mean',   weight_col='Successful Requests', ddof=0)
-            rec['TPOT'], _    = compute_weighted_stats(run_data, 'Total Time per output token ms mean', weight_col='Successful Requests', ddof=0)
+            rec['TTFT'], _    = compute_weighted_stats(run_data, 'Total Time to first token ms mean',   weight_col='Successful Requests', ddof=1)
+            rec['Latency'], _ = compute_weighted_stats(run_data, 'Total Request latency mean',          weight_col='Successful Requests', ddof=1)
+            rec['ITL'], _     = compute_weighted_stats(run_data, 'Total Inter token latency ms mean',   weight_col='Successful Requests', ddof=1)
+            rec['TPOT'], _    = compute_weighted_stats(run_data, 'Total Time per output token ms mean', weight_col='Successful Requests', ddof=1)
 
             # Throughput: numerator = Successful Requests, denominator = time from Total Requests
             v_rps = run_data[(run_data['Total Requests per second mean'] > 0) & run_data['Total Requests'].notna()]

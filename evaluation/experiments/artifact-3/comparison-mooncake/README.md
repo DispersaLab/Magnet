@@ -7,7 +7,8 @@ This artifact provides guidelines to reproduce the comparison presented in Secti
 ## Software Requirements
 
 - Usagi (see [docker/Dockerfile.cuda12](docker/Dockerfile.cuda12) or [code/usagi/README.md](../../../code/usagi/README.md))
-- Scheduler (see [magnet/README.md](../../../../magnet/README.md))
+- Magnet (see [magnet/README.md](../../../../magnet/README.md))
+- llm-kvcache-affinity plugin (see [code/llm-kvcache-affinity/README.md](../../../code/llm-kvcache-affinity/README.md))
 - GuideLLM 0.3.1 (see [dependencies/guidellm/README.md](../../../dependencies/guidellm-0.3.1/README.md))
 
 ## Hardware Requirements
@@ -81,6 +82,37 @@ On the **client node**, set `SERVER_IP`, `TRACE_PATH`, and `RESULTS_DIR` in [scr
 
 ## Workflow - Magnet
 
+### Prerequisites
+
+Build magnet and the llm-kvcache-affinity plugin (from the repo root `Magnet/`):
+
+```bash
+cargo build --release \
+  --manifest-path magnet/Cargo.toml
+cargo build --release --target wasm32-wasip2 \
+  --manifest-path evaluation/code/llm-kvcache-affinity/Cargo.toml
+```
+
+Or use the Docker image (see [SLURM.md](SLURM.md)) which builds and packages both automatically.
+
+### Prepare the config
+
+On the **scheduler node**, resolve the tokenizer path and write the final config:
+
+```bash
+MODEL_NAME="openai/gpt-oss-20b"
+LOAD_PENALTY=0.01
+
+python3 scripts/prepare_config.py \
+  --model "${MODEL_NAME}" \
+  --config config/magnet.yaml \
+  --out /tmp/magnet-config.yaml \
+  --hf-cache-dir "${STORAGE_PATH}" \
+  --load-penalty "${LOAD_PENALTY}"
+```
+
+### Start the scheduler
+
 On the **scheduler node**:
 
 ```bash
@@ -88,26 +120,25 @@ SERVER_IP_1="<ip-of-server-1>"
 SERVER_IP_2="<ip-of-server-2>"
 SERVER_IP_3="<ip-of-server-3>"
 SERVER_IP_4="<ip-of-server-4>"
-LOAD_PENALTY=0.01
 ```
 
 ```bash
-scheduler \
-  --server-addrs "${SERVER_IP_1}" \
-  --server-addrs "${SERVER_IP_2}" \
-  --server-addrs "${SERVER_IP_3}" \
-  --server-addrs "${SERVER_IP_4}" \
-  --mode push-pull \
-  --policy precise \
-  --push-batch-size 256 \
-  --pull-batch-size 32 \
-  --push-batch-timeout-ms 10 \
-  --model "openai/gpt-oss-20b" \
-  --load-penalty ${LOAD_PENALTY} \
-  --python-hash-seed "42" &
+magnet-bin \
+  --config /tmp/magnet-config.yaml \
+  --backend "http://${SERVER_IP_1}:8000" \
+  --backend "http://${SERVER_IP_2}:8000" \
+  --backend "http://${SERVER_IP_3}:8000" \
+  --backend "http://${SERVER_IP_4}:8000" \
+  --push-endpoint "/api/push" &
 ```
 
 On the **client node**, run `./scripts/run_experiment.sh` as described above.
+
+### Metrics
+
+Each Usagi instance is started with `--metrics`, writing a per-request log to `metrics_<N>/metrics.csv` (one directory per server) inside each run folder, for every strategy. [comparison.py](scripts/comparison.py) uses these to compute the **Load Imbalance Ratio (LIR, by total tokens)** across instances.
+
+Magnet also exposes a `GET /metrics` JSON endpoint with aggregate request/cache/load stats, scraped by [scripts/run_job_magnet.sh](scripts/run_job_magnet.sh) into `results/magnet_metrics.csv` after each run.
 
 ## Workflow - vLLM Router Round Robin
 
@@ -150,7 +181,7 @@ On the **client node**, run `./scripts/run_experiment.sh` as described above.
 
 ## Aggregating Results and Generating Plots
 
-[comparison.py](comparison.py) reads results across strategies and runs, then produces publication-ready PDF plots and a summary table.
+[comparison.py](scripts/comparison.py) reads results across strategies and runs, then produces publication-ready PDF plots and a summary table.
 
 ### Expected Directory Structure
 
@@ -160,13 +191,16 @@ The `job_xxxx/` folders are generated directly by the benchmark — just copy th
 results/
 ├── magnet/
 │   └── job_xxxx/
-│       └── window_0.csv
+│       ├── window_0.csv
+│       └── metrics_<N>/        # per-instance Usagi --metrics logs (N = 1..4)
 ├── vllm_router_rr/
 │   └── job_xxxx/
-│       └── window_0.csv
+│       ├── window_0.csv
+│       └── metrics_<N>/
 └── vllm_router_cache_aware/
     └── job_xxxx/
-        └── window_0.csv
+        ├── window_0.csv
+        └── metrics_<N>/
 ```
 
 To compare across multiple independent runs, add more `job_xxxx/` folders (one per run) under each strategy folder.

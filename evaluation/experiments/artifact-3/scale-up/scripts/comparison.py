@@ -631,6 +631,7 @@ def analyze_directory(root_dir, output_prefix):
                        color=COLORBLIND_COLORS[j % len(COLORBLIND_COLORS)])
                 
             style_ax(ax, gpu_x_positions, gpu_strategies, yl, t)
+            ax.set_xticklabels(gpu_strategies, rotation=45, ha='right', fontsize=5)
             
         # Place the legend below the figure
         handles, labels = axes[0].get_legend_handles_labels()

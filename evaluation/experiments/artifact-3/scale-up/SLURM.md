@@ -28,18 +28,18 @@ enroot import -x mount \
   podman://usagi-ngc
 ```
 
-Build the Magnet Scheduler image:
+Build the Magnet Scheduler image. The image contains `magnet-bin` and the `llm_kvcache_affinity.wasm` plugin at `/opt/magnet/`. The build context must be the **repo root** so the Dockerfile can access both `magnet/` and `evaluation/code/llm-kvcache-affinity/`:
 
 ```bash
-podman build -t scheduler \
+podman build -t magnet \
   -f magnet/docker/Dockerfile \
-  magnet/
+  .
 ```
 
 ```bash
 enroot import -x mount \
-  -o $SCRATCH/ce-images/listener.sqsh \
-  podman://scheduler
+  -o $SCRATCH/ce-images/magnet.sqsh \
+  podman://magnet
 ```
 
 Build the Load Generator image:
@@ -63,19 +63,19 @@ Submit the jobs from the `scale-up/` directory.
 For the single-server baseline (1 server + scheduler + client, 3 nodes):
 
 ```bash
-sbatch --parsable -A a-g200 -p normal scripts/run_job_kvcache_listener-small-single.sh
+sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet_single.sh
 ```
 
 For the fixed 4-server configuration (4 servers + scheduler + client, 6 nodes):
 
 ```bash
-sbatch --parsable -A a-g200 -p normal scripts/run_job_kvcache_listener-small.sh
+sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet.sh
 ```
 
 For the auto-scaling configuration (4 servers with scaling enabled + scheduler + client, 6 nodes):
 
 ```bash
-sbatch --parsable -A a-g200 -p normal scripts/run_job_kvcache_listener-small-scaling.sh
+sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet_scaling.sh
 ```
 
 To submit all configurations at once:

@@ -147,13 +147,12 @@ async def _pull_batch(instance_id: int) -> list[PushRequest] | None:
     The scheduler caps the batch at the configured pull_batch_size for this instance.
     """
     url = f"{_scheduler_url()}/api/pull/{instance_id}"
-    async with get_pull_client().get(url) as resp:
+    async with get_pull_client().post(url) as resp:
         if resp.status == 204:
             return None
         resp.raise_for_status()
         data = await resp.json()
-    return [PushRequest(request_id=r["request_id"], payload=r["payload"],
-                        kv_score=r.get("kv_score", 0), total_input_tokens=r.get("total_input_tokens", 0))
+    return [PushRequest(request_id=r["request_id"], payload=r["payload"])
             for r in data]
 
 

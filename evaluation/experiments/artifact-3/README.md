@@ -4,6 +4,11 @@ This artifact contains the experiments presented in Section V of the paper, eval
 
 ## Experiments Overview
 
+> **Runtime overhead profiling:** for a companion study measuring magnet's own memory/CPU
+> overhead (DHAT heap profiling, Valgrind Massif, hotpath/wasmtime CPU profiling) on the
+> Mooncake and ChatAlpaca workloads below, see
+> [Artifact 3 — Runtime Overhead Profiling](../artifact-3-profiling/comparison-mooncake/README.md).
+
 ### 1. [Comparison — ChatAlpaca Trace](comparison-chatalpaca/README.md)
 
 Compares Magnet against vLLM Router on a multi-turn conversational workload (ChatAlpaca), with arrival rates derived from the Servegen m-mid trace.
@@ -44,6 +49,18 @@ Evaluates Magnet with dynamic scaling (1 to 4 servers) against fixed single-serv
 - **Configurations**: Magnet dynamic (1 to 4 servers), Fixed-1, Fixed-4
 - **Output**: per-window latency and throughput across scaling events
 
+## Submitting the Magnet Runs
+
+Each experiment is reproduced from its own README. To submit the Magnet jobs of all five
+experiments at once on SLURM, without the vLLM-Router baselines:
+
+```bash
+./launch_magnet.sh
+```
+
+The baselines are submitted from each experiment's own `scripts/` directory, as described in
+the corresponding `SLURM.md`.
+
 ## Common Dependencies
 
 | Dependency                                                                  | Used by                                   |
@@ -52,7 +69,9 @@ Evaluates Magnet with dynamic scaling (1 to 4 servers) against fixed single-serv
 | [datasets/mooncake](../../datasets/mooncake/README.md)                      | Comparison (Mooncake), Ablation           |
 | [datasets/servegen](../../datasets/servegen/README.md)                      | Comparison (ChatAlpaca), Scale-up         |
 | [code/usagi](../../code/usagi/README.md)                                    | All                                       |
-| [magnet/](../../../magnet/README.md)                            | All                                       |
+| [magnet/](../../../magnet/README.md)                      | All                                       |
+| [code/llm-kvcache-affinity](../../code/llm-kvcache-affinity/README.md)      | All                                       |
+| [code/least-loaded-tokens](../../code/least-loaded-tokens/)                 | Ablation                                  |
 | [code/load-generator](../../code/load-generator/README.md)                  | Comparison (ChatAlpaca), Scale-up         |
 | [code/kv-cache-router](../../code/kv-cache-router/README.md)                | All                                       |
 | [dependencies/guidellm-0.3.1](../../dependencies/guidellm-0.3.1/README.md)  | Comparison (Mooncake), Ablation, Lambda   |

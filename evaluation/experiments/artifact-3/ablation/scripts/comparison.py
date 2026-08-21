@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 import pandas as pd
 import matplotlib.pyplot as plt
-import matplotlib.gridspec as gridspec
 from matplotlib.lines import Line2D
+from matplotlib.ticker import MaxNLocator
 import seaborn as sns
 import numpy as np
 import os
@@ -11,7 +11,7 @@ import argparse
 
 # --- STYLE CONFIGURATION ---
 COLORBLIND_COLORS = [
-    '#0072b2', '#d55e00', '#009e73', '#e69f00', 
+    '#0072b2', '#d55e00', '#009e73', '#e69f00',
     '#cc79a7', '#56b4e9', '#f0e442', '#000000'
 ]
 
@@ -39,35 +39,98 @@ def apply_publication_style():
         'legend.frameon': False,
     })
 
-# --- DATA LOADING & PROCESSING ---
+def strategy_order(names):
+    """Only Push LL first (baseline lead), rest alphabetical."""
+    return sorted(names, key=lambda s: (s != 'Only Push LL', s))
 
-def load_all_results(root_dir):
-    dataframes = []
+def place_row(fig, left_in, gaps_in, right_in, bottom, top):
+    """Manual 1-row layout: uniform panel width, per-gap inch spacing."""
+    W, _ = fig.get_size_inches()
+    n = len(gaps_in) + 1
+    w = (W - left_in - right_in - sum(gaps_in)) / n
+    xs = [left_in]
+    for g in gaps_in:
+        xs.append(xs[-1] + w + g)
+    return [fig.add_axes([x / W, bottom, w / W, top - bottom]) for x in xs]
+
+# --- DATA LOADING & PROCESSING (from guidellm JSON reports) ---
+
+def load_guidellm_reports(root_dir):
+    """Load every window_*.json (one per run) once via guidellm.
+
+    Returns (summary_df, requests_df):
+      - summary_df: aggregate means/std from the `total` status distributions.
+      - requests_df: per-request ttft_ms / latency_ms (used only for ECDF/percentiles).
+    """
+    from guidellm.benchmark.output import GenerativeBenchmarksReport
+
     if not os.path.isdir(root_dir):
         raise NotADirectoryError(f"Directory {root_dir} not found.")
 
+    summary_rows = []
+    request_rows = []
+
     for strategy in os.listdir(root_dir):
         strat_path = os.path.join(root_dir, strategy)
-        if not os.path.isdir(strat_path): continue
+        if not os.path.isdir(strat_path):
+            continue
 
         for run_job in os.listdir(strat_path):
             run_path = os.path.join(strat_path, run_job)
-            if not os.path.isdir(run_path): continue
+            if not os.path.isdir(run_path):
+                continue
 
-            csv_files = glob.glob(os.path.join(run_path, "window_*.csv"))
-            for csv_file in csv_files:
+            for json_file in glob.glob(os.path.join(run_path, "window_*.json")):
                 try:
-                    df = pd.read_csv(csv_file)
-                    w_id = int(os.path.basename(csv_file).replace("window_", "").replace(".csv", ""))
-                    df['window_id'] = w_id
-                    df['Strategy'] = strategy
-                    df['Run'] = run_job
-                    dataframes.append(df)
+                    w_id = int(os.path.basename(json_file)
+                               .replace("window_", "").replace(".json", ""))
+                    report = GenerativeBenchmarksReport.load_file(json_file)
                 except Exception as e:
-                    print(f"Warning: Could not load {csv_file}: {e}")
-    if not dataframes:
-        raise ValueError(f"No window_*.csv files found in {root_dir}.")
-    return pd.concat(dataframes, ignore_index=True)
+                    print(f"Warning: Could not load {json_file}: {e}")
+                    continue
+
+                for b in report.benchmarks:
+                    m = b.metrics
+                    rs = b.run_stats.requests_made
+                    summary_rows.append({
+                        'Total Requests per second mean':        m.requests_per_second.total.mean,
+                        'Total Requests per second std dev':     m.requests_per_second.total.std_dev,
+                        'Total Tokens per second mean':          m.tokens_per_second.total.mean,
+                        'Total Tokens per second std dev':       m.tokens_per_second.total.std_dev,
+                        'Total Time to first token ms mean':     m.time_to_first_token_ms.total.mean,
+                        'Total Time to first token ms std dev':  m.time_to_first_token_ms.total.std_dev,
+                        'Total Request latency mean':            m.request_latency.total.mean,
+                        'Total Request latency std dev':         m.request_latency.total.std_dev,
+                        'Total Inter token latency ms mean':     m.inter_token_latency_ms.total.mean,
+                        'Total Inter token latency ms std dev':  m.inter_token_latency_ms.total.std_dev,
+                        'Total Time per output token ms mean':   m.time_per_output_token_ms.total.mean,
+                        'Total Time per output token ms std dev': m.time_per_output_token_ms.total.std_dev,
+                        'Total Requests':      rs.total,
+                        'Errored Requests':    rs.errored,
+                        'Incomplete Requests': rs.incomplete,
+                        'Name': str(w_id),
+                        'window_id': w_id,
+                        'Strategy': strategy,
+                        'Run': run_job,
+                    })
+                    # request_latency is in seconds; ttft already in ms.
+                    for r in b.requests.successful:
+                        request_rows.append({
+                            'ttft_ms':    r.time_to_first_token_ms,
+                            'latency_ms': r.request_latency * 1000.0,
+                            'Strategy':   strategy,
+                            'Run':        run_job,
+                        })
+
+                del report  # release the large report before the next file
+
+    if not summary_rows:
+        raise ValueError(f"No window_*.json files found in {root_dir}.")
+
+    requests_df = pd.DataFrame(request_rows) if request_rows else pd.DataFrame()
+    if requests_df.empty:
+        print("Warning: No per-request data found in guidellm JSON reports.")
+    return pd.DataFrame(summary_rows), requests_df
 
 def prepare_data(df):
     cols = ['Total Requests per second mean', 'Total Tokens per second mean',
@@ -86,7 +149,7 @@ def prepare_data(df):
     df['Successful Requests'] = (df['Total Requests'] - errored - incomplete).clip(lower=0)
     return df
 
-def compute_weighted_stats(df, val_col, weight_col='Successful Requests', ddof=0):
+def compute_weighted_stats(df, val_col, weight_col='Successful Requests', ddof=1):
     valid = df.dropna(subset=[val_col, weight_col])
     if valid.empty or valid[weight_col].sum() == 0:
         return np.nan, np.nan
@@ -113,7 +176,7 @@ def aggregate_across_runs(df):
             'Total Time per output token ms mean':    'Total Time per output token ms std dev'
         }
         for m, s in l_cols.items():
-            res[m], res[s] = compute_weighted_stats(group, m, weight_col='Successful Requests', ddof=0)
+            res[m], res[s] = compute_weighted_stats(group, m, weight_col='Successful Requests', ddof=1)
 
         # Throughput metrics — time-consistent mean + inter-run std dev (ddof=1)
         for c in ['Total Requests per second mean', 'Total Tokens per second mean']:
@@ -162,10 +225,13 @@ def aggregate_across_runs(df):
 
     return df.groupby(['Strategy', 'window_id']).apply(agg_group).reset_index()
 
-# --- METRICS DATA LOADING ---
+# --- METRICS DATA LOADING (from Usagi per-instance --metrics logs) ---
 
-def load_metrics_data(root_dir):
-    """Load all scheduler_metrics_*.csv files from strategy/job subdirectories."""
+def load_metrics_for_lbr(root_dir):
+    """Per-server request counts from metrics_N/ subdirs, for the LIR computation.
+
+    Returns a DataFrame with columns: Strategy, Run, Server, RequestCount.
+    """
     records = []
     for strategy in os.listdir(root_dir):
         strat_path = os.path.join(root_dir, strategy)
@@ -175,23 +241,28 @@ def load_metrics_data(root_dir):
             run_path = os.path.join(strat_path, run_job)
             if not os.path.isdir(run_path):
                 continue
-            for csv_file in glob.glob(os.path.join(run_path, "scheduler_metrics_*.csv")):
-                try:
-                    df = pd.read_csv(csv_file)
-                    df['Strategy'] = strategy
-                    df['Run'] = run_job
-                    records.append(df)
-                except Exception as e:
-                    print(f"Warning: Could not load {csv_file}: {e}")
+            for server_id in range(1, 5):
+                metrics_dir = os.path.join(run_path, f"metrics_{server_id}")
+                if not os.path.isdir(metrics_dir):
+                    continue
+                total_rows = 0
+                for csv_file in glob.glob(os.path.join(metrics_dir, "*.csv")):
+                    try:
+                        total_rows += len(pd.read_csv(csv_file))
+                    except Exception as e:
+                        print(f"Warning: Could not load {csv_file}: {e}")
+                if total_rows > 0:
+                    records.append({'Strategy': strategy, 'Run': run_job,
+                                    'Server': server_id, 'RequestCount': total_rows})
     if not records:
-        print("Warning: No scheduler_metrics_*.csv files found.")
+        print("Warning: No metrics_N/ directories with CSV data found.")
         return pd.DataFrame()
-    return pd.concat(records, ignore_index=True)
+    return pd.DataFrame(records)
 
 
-def plot_ecdf_combined(metrics_df, color_map, output_path):
+def plot_ecdf_combined(requests_df, color_map, output_path):
     """Two stacked ECDF plots (TTFT and Latency) in a single figure."""
-    strategies = sorted(metrics_df['Strategy'].unique())
+    strategies = strategy_order(requests_df['Strategy'].unique())
     base_w, _ = plt.rcParams['figure.figsize']
     fig, (ax_ttft, ax_lat) = plt.subplots(2, 1, figsize=(base_w, 2.2), sharex=False)
 
@@ -200,7 +271,9 @@ def plot_ecdf_combined(metrics_df, color_map, output_path):
         ('latency_ms', 'Latency (s)', ax_lat),
     ]:
         for strat in strategies:
-            data = metrics_df[metrics_df['Strategy'] == strat][col].dropna().values / 1000.0
+            if col not in requests_df.columns:
+                continue
+            data = requests_df[requests_df['Strategy'] == strat][col].dropna().values / 1000.0
             if len(data) == 0:
                 continue
             x = np.sort(data)
@@ -221,15 +294,16 @@ def plot_ecdf_combined(metrics_df, color_map, output_path):
     plt.close()
 
 
-def compute_lbr(metrics_df):
-    """Compute LBR = max_load / mean_load per (Strategy, Run).
+def compute_lbr(lbr_data):
+    """Compute LIR = max_load / mean_load per (Strategy, Run).
 
-    'load' = number of requests routed to each instance.
-    LBR = 1.0 means perfect balance; higher means more skew.
+    'load' = number of requests served by each instance (per-server request
+    count from the Usagi metrics_N/ logs). LIR = 1.0 means perfect balance;
+    higher means more skew.
     """
     records = []
-    for (strat, run), group in metrics_df.groupby(['Strategy', 'Run']):
-        counts = group.groupby('instance_id').size()
+    for (strat, run), group in lbr_data.groupby(['Strategy', 'Run']):
+        counts = group['RequestCount']
         if counts.empty or counts.mean() == 0:
             continue
         lbr = counts.max() / counts.mean()
@@ -237,10 +311,9 @@ def compute_lbr(metrics_df):
     return pd.DataFrame(records)
 
 
-def plot_load_ratio(metrics_df, color_map, output_path):
-    """Per-run LBR bar plots (one per run index) + summary plot with mean ± std across runs."""
-    strategies = sorted(metrics_df['Strategy'].unique())
-    lbr_df = compute_lbr(metrics_df)
+def plot_load_ratio(lbr_df, color_map, output_path):
+    """Per-run LIR bar plots (one per run index) + summary plot with mean ± std across runs."""
+    strategies = strategy_order(lbr_df['Strategy'].unique())
 
     runs_by_strategy = {
         strat: sorted(lbr_df[lbr_df['Strategy'] == strat]['Run'].unique())
@@ -304,10 +377,11 @@ def plot_load_ratio(metrics_df, color_map, output_path):
 
 def analyze_directory(root_dir, output_prefix="comparison"):
     print(f"Loading and processing data from {root_dir}...")
-    df_raw = prepare_data(load_all_results(root_dir))
+    df_summary, requests_df = load_guidellm_reports(root_dir)
+    df_raw = prepare_data(df_summary)
     df_agg = aggregate_across_runs(df_raw).sort_values(['Strategy', 'window_id'])
-    strategies = sorted(df_agg['Strategy'].unique())
-    
+    strategies = strategy_order(df_agg['Strategy'].unique())
+
     tick_info = df_agg[['window_id', 'Name']].drop_duplicates().sort_values('window_id')
     xticks_vals = tick_info['window_id'].values
     xtick_labels = [str(int(x)) for x in xticks_vals]
@@ -339,30 +413,27 @@ def analyze_directory(root_dir, output_prefix="comparison"):
     fig.tight_layout(rect=[0, 0.15, 1, 1])
     fig.savefig(f'{output_prefix}_throughput_combined.pdf'); plt.close()
 
-    # 2. Combined Latency + LBR summary (2x2 grid)
-    print("Loading scheduler metrics data...")
-    metrics_df = load_metrics_data(root_dir)
-    metrics_color_map = {s: COLORBLIND_COLORS[i % len(COLORBLIND_COLORS)] for i, s in enumerate(sorted(metrics_df['Strategy'].unique()))} if not metrics_df.empty else {}
-    lbr_df = compute_lbr(metrics_df) if not metrics_df.empty else pd.DataFrame()
+    # 2. Combined LIR + Latency/TTFT/TPOT summary (1x4, seconds)
+    print("Loading per-instance Usagi metrics for LIR (metrics_N/)...")
+    lbr_data = load_metrics_for_lbr(root_dir)
+    metrics_color_map = {s: COLORBLIND_COLORS[i % len(COLORBLIND_COLORS)] for i, s in enumerate(strategy_order(requests_df['Strategy'].unique()))} if not requests_df.empty else {}
+    lbr_df = compute_lbr(lbr_data) if not lbr_data.empty else pd.DataFrame()
 
-    fig = plt.figure(figsize=(3.5, 0.85))
-    gs = gridspec.GridSpec(1, 4, hspace=0.25, wspace=0.65)
-    ax_l  = fig.add_subplot(gs[0, 0])
-    ax_tt = fig.add_subplot(gs[0, 1])
-    ax_tp = fig.add_subplot(gs[0, 2])
-    ax_lb = fig.add_subplot(gs[0, 3])
+    fig = plt.figure(figsize=(3.5, 0.95))
+    ax_lb, ax_l, ax_tt, ax_tp = place_row(fig, 0.16, [0.26, 0.11, 0.21], 0.02, 0.06, 0.80)
 
+    # Latency in s; TTFT/TPOT converted ms -> s to match the shared Time (s) label
     plot_cfg = [
-        (ax_l,  'Total Request latency mean',          'Total Request latency std dev',          'Time (s)',  'Latency'),
-        (ax_tt, 'Total Time to first token ms mean',   'Total Time to first token ms std dev',   '',          'TTFT'),
-        (ax_tp, 'Total Time per output token ms mean', 'Total Time per output token ms std dev', '',          'TPOT')
+        (ax_l,  'Total Request latency mean',          'Total Request latency std dev',          1.0,  'Time (s)', 'Latency'),
+        (ax_tt, 'Total Time to first token ms mean',   'Total Time to first token ms std dev',   1e-3, '',         'TTFT'),
+        (ax_tp, 'Total Time per output token ms mean', 'Total Time per output token ms std dev', 1e-3, '',         'TPOT')
     ]
     strat_x = np.arange(len(strategies))
-    for ax, m, s, yl, t in plot_cfg:
+    for ax, m, s, scale, yl, t in plot_cfg:
         for i, strat in enumerate(strategies):
             d = df_agg[df_agg['Strategy'] == strat]
-            val = d[m].mean()
-            err = d[s].fillna(0).mean()
+            val = d[m].mean() * scale
+            err = d[s].fillna(0).mean() * scale
             ax.bar(i, val, 0.6, color=color_map[strat], yerr=err, capsize=1.5, error_kw={'lw': 0.8})
         ax.set_title(t)
         ax.set_ylabel(yl)
@@ -370,47 +441,48 @@ def analyze_directory(root_dir, output_prefix="comparison"):
         ax.set_xticklabels([])
         ax.grid(True, ls='--', lw=0.5, alpha=0.7)
 
-    # LBR summary in gs[0,3]
+    # LIR first: dimensionless, no y label shared with the time panels
     if not lbr_df.empty:
         lbr_x = np.arange(len(strategies))
-        lbr_w = 0.6
         for i, strat in enumerate(strategies):
             vals = lbr_df[lbr_df['Strategy'] == strat]['LBR'].values
             mean = vals.mean()
             err  = vals.std(ddof=1) if len(vals) > 1 else 0.0
-            ax_lb.bar(i, mean, lbr_w, color=color_map[strat], yerr=err, capsize=1.5, error_kw={'lw': 0.8})
+            ax_lb.bar(i, mean, 0.6, color=color_map[strat], yerr=err, capsize=1.5, error_kw={'lw': 0.8})
         ax_lb.axhline(1.0, color='black', lw=0.8, ls='--', alpha=0.6)
         ax_lb.set_xticks(lbr_x)
         ax_lb.set_xticklabels([])
-        ax_lb.set_ylabel('')
         ax_lb.set_title('LIR')
         ax_lb.grid(True, axis='y', ls='--', lw=0.5, alpha=0.7)
     else:
         ax_lb.axis('off')
 
-    fig.legend(handles, strategies, loc='lower center', bbox_to_anchor=(0.5, -0.32),
+    for ax in (ax_lb, ax_l, ax_tt, ax_tp):
+        ax.yaxis.set_major_locator(MaxNLocator(nbins=4, steps=[1, 2, 5, 10]))
+    fig.legend(handles, strategies, loc='lower center', bbox_to_anchor=(0.5, -0.29),
                ncol=min(4, len(strategies)), frameon=False)
-    fig.tight_layout(pad=0.2)
     fig.savefig(f'{output_prefix}_latency_ttft_tpot.pdf', bbox_inches='tight'); plt.close()
 
-    # 3. ECDF plots and per-run load ratio from scheduler metrics
-    if not metrics_df.empty:
-        plot_ecdf_combined(metrics_df, metrics_color_map, f'{output_prefix}_ecdf.pdf')
-        plot_load_ratio(metrics_df, metrics_color_map, f'{output_prefix}_load_ratio.pdf')
+    # 3. ECDF plots (per-request, from JSON) and per-run load ratio (per-server, from Usagi metrics)
+    if not requests_df.empty:
+        plot_ecdf_combined(requests_df, metrics_color_map, f'{output_prefix}_ecdf.pdf')
+    if not lbr_df.empty:
+        plot_load_ratio(lbr_df, metrics_color_map, f'{output_prefix}_load_ratio.pdf')
+    if not requests_df.empty or not lbr_df.empty:
         print("  -> ECDF TTFT, ECDF Latency, Load Ratio per-run plots saved.")
     else:
-        print("  -> Skipping metrics plots (no scheduler_metrics_*.csv files found).")
+        print("  -> Skipping ECDF/LIR plots (no per-request JSON / metrics_N/ files found).")
 
     # --- PRINT PER-WINDOW SUMMARIES ---
     print(f"\n{'#'*70}\nPER-WINDOW AGGREGATED METRICS\n{'#'*70}")
-    
+
     for strategy in strategies:
         print(f"\nStrategy: {strategy}")
         print(f" {'Window':<8} | {'TTFT (ms)':<15} | {'Latency (s)':<15} | {'RPS':<15} | {'TPS':<15}")
         print("-" * 75)
-        
+
         strat_df = df_agg[df_agg['Strategy'] == strategy]
-        
+
         for _, row in strat_df.iterrows():
             w_id = int(row['window_id'])
             ttft_str = f"{row.get('Total Time to first token ms mean', 0):.2f} ± {row.get('Total Time to first token ms std dev', 0):.2f}"
@@ -430,10 +502,10 @@ def analyze_directory(root_dir, output_prefix="comparison"):
         for _, run_data in data.groupby('Run'):
             rec = {}
             # Latency: weighted by Successful Requests
-            rec['TTFT'], _    = compute_weighted_stats(run_data, 'Total Time to first token ms mean',   weight_col='Successful Requests', ddof=0)
-            rec['Latency'], _ = compute_weighted_stats(run_data, 'Total Request latency mean',          weight_col='Successful Requests', ddof=0)
-            rec['ITL'], _     = compute_weighted_stats(run_data, 'Total Inter token latency ms mean',   weight_col='Successful Requests', ddof=0)
-            rec['TPOT'], _    = compute_weighted_stats(run_data, 'Total Time per output token ms mean', weight_col='Successful Requests', ddof=0)
+            rec['TTFT'], _    = compute_weighted_stats(run_data, 'Total Time to first token ms mean',   weight_col='Successful Requests', ddof=1)
+            rec['Latency'], _ = compute_weighted_stats(run_data, 'Total Request latency mean',          weight_col='Successful Requests', ddof=1)
+            rec['ITL'], _     = compute_weighted_stats(run_data, 'Total Inter token latency ms mean',   weight_col='Successful Requests', ddof=1)
+            rec['TPOT'], _    = compute_weighted_stats(run_data, 'Total Time per output token ms mean', weight_col='Successful Requests', ddof=1)
 
             # Throughput: numerator = Successful Requests, denominator = time from Total Requests
             v_rps = run_data[(run_data['Total Requests per second mean'] > 0) & run_data['Total Requests'].notna()]
@@ -479,13 +551,13 @@ def analyze_directory(root_dir, output_prefix="comparison"):
         print(f"  [Avg per Run] Errored:           {int(rdf['Errored_Reqs'].mean())}")
         print(f"  [Avg per Run] Incomplete:        {int(rdf['Incomplete_Reqs'].mean())}")
 
-    # --- PRINT PER-REQUEST PERCENTILES (from scheduler_metrics) ---
-    if not metrics_df.empty:
-        print(f"\n{'#'*70}\nPER-REQUEST PERCENTILES (from scheduler_metrics)\n{'#'*70}")
+    # --- PRINT PER-REQUEST PERCENTILES (from guidellm JSON per-request data) ---
+    if not requests_df.empty:
+        print(f"\n{'#'*70}\nPER-REQUEST PERCENTILES (from guidellm JSON)\n{'#'*70}")
         print(f" {'Strategy':<30} | {'Metric':<10} | {'Min':>8} | {'p50':>8} | {'p90':>8} | {'p99':>8} | {'Max':>8}")
         print("-" * 85)
-        for strat in sorted(metrics_df['Strategy'].unique()):
-            s_df = metrics_df[metrics_df['Strategy'] == strat]
+        for strat in sorted(requests_df['Strategy'].unique()):
+            s_df = requests_df[requests_df['Strategy'] == strat]
             for col, label in [('ttft_ms', 'TTFT (ms)'), ('latency_ms', 'Lat (ms)')]:
                 if col not in s_df.columns:
                     continue

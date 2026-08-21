@@ -1,251 +1,205 @@
-# Magnet - The Scheduler
+# magnet
 
-Magnet is a scheduling framework for serverless LLM inference, written in Rust. It introduces a **hybrid push-and-pull scheduling model** to maximise continuous resource utilisation across serverless instances, and a **pluggable cache-affinity routing abstraction** that routes each request to the instance most likely to hold the relevant KV-cache entries, reducing redundant prefill computation in multi-turn, multi-instance deployments.
+**magnet** is an HTTP request scheduler that routes traffic across *N* backends using a pluggable affinity strategy compiled to WebAssembly. It runs in two dispatch modes that map directly onto two deployment models:
 
-## Overview
+| Mode | Deployment model | How it works |
+|------|------------------|--------------|
+| **`push-pull`** | **Serverless** | magnet holds a per-backend queue; backends (e.g. on-demand serverless instances) **pull** work when ready and stream results back. Workers can scale to zero between pulls; magnet holds no long-lived connection to them. |
+| **`direct`** *(default)* | **Serverful** | magnet synchronously proxies each request to a selected, always-on backend and streams the response to the client. Pairs with **built-in auto-scaling** that activates/deactivates backends from a standby pool based on load. |
 
-```text
-Clients  →  Scheduler (this)  →  vLLM workers
-                  ↑
-         ZMQ KV-cache events
+The routing decision (which backend to pick and at what cost) is defined by a user-supplied WASM plugin compiled against a stable WIT interface. When no plugin is provided, magnet falls back to uniform routing.
+
+## Getting started
+
+```bash
+cd magnet
+cargo build --release
+./target/release/magnet-bin --config config.example.yaml
 ```
 
-The scheduler subscribes to KV-cache events published by each vLLM worker over ZMQ. It maintains an in-memory map of cached blocks per instance and uses prefix matching to route each incoming request to the worker most likely to have already computed the relevant KV cache.
+From there:
 
-## Dispatch Modes
+- **End-to-end workloads** under [`examples/`](examples/):
+  - [`examples/face-detection`](examples/face-detection): minimal single-backend demo
+  - [`examples/social-network`](examples/social-network): DeathStarBench cache-affinity experiment (serverless push-pull)
+- **Write a routing plugin**: [`docs/affinity-plugin.md`](docs/affinity-plugin.md) (WIT interface + bundled `round-robin` / `least-loaded`)
+- **Configure request routing**: [`docs/request-paths.md`](docs/request-paths.md)
+- **Full config reference**: [`config.example.yaml`](config.example.yaml)
 
-| Mode | Flag | Description |
-|------|------|-------------|
-| **Direct** | `direct` | The scheduler selects a backend and forwards the request immediately. The client connection is proxied end-to-end. *(default)* |
-| **Push-Pull** | `push-pull` | Requests are enqueued in a per-instance queue. The per-instance Executor pushes a batch to Usagi; Usagi workers then pull additional requests and stream responses back via `/complete/{id}`. |
+## Dispatch modes
 
-## Routing Policies
+### Direct
 
-| Policy | Flag | Description |
+Serverful mode (default). magnet forwards each request synchronously to the selected, always-on backend and streams the response back to the client.
+
+```
+client → POST /api/v1/completions → magnet → POST {backend}/v1/completions → client
+```
+
+### Push-Pull
+
+Serverless mode. Designed for on-demand instances and long-running jobs (e.g. GPU inference) where backends control their own concurrency. Requests are queued inside magnet and delivered in batches.
+
+**Cycle:**
+
+1. magnet's executor collects a batch and **pushes** it to the backend:
+   ```
+   magnet → POST {backend}/push  { instance_id, requests: [...] }
+   ```
+2. Backend processes the batch and **pulls** remaining items:
+   ```
+   backend → POST /api/pull/{backend_id}  ← returns next batch; 204 when empty
+   ```
+3. Backend streams results back:
+   ```
+   backend → POST /api/complete/{request_id}   ← body forwarded to the original client
+   ```
+4. Backend signals readiness:
+   ```
+   backend → POST /api/ready/{backend_id}
+   ```
+
+## HTTP API
+
+| Method | Path | Description |
 |--------|------|-------------|
-| **Precise** | `precise` | KV-cache prefix matching. Scores each instance by the number of consecutive cached blocks matching the request prefix. Adjusts score by active token load. Requires `--model` and `--python-hash-seed`. |
-| **Load-aware** | `load-aware` | Routes to the instance with the fewest active (input + output) tokens. Tokenizes the request to count input tokens accurately. Requires `--model`. |
-| **Random** | `random` | Uniform random selection (baseline). |
+| `POST` | configurable (`request_paths`) | Submit a request for scheduling |
+| `POST` | `/api/pull/{backend_id}` | Pull queued requests; long-polls if empty (push-pull) |
+| `POST` | `/api/complete/{request_id}` | Stream a response for a queued request (push-pull) |
+| `POST` | `/api/ready/{backend_id}` | Signal backend ready for more work (push-pull) |
+| `GET`  | `/health` | Per-backend liveness check + active load |
+| `GET`  | `/metrics` | Scheduler-level counters |
+| any    | configurable (`passthrough_paths`) | Proxied directly to first active backend |
 
-## Requirements
+The scheduling endpoint path is configurable (default `/request`). For LLM experiments:
 
-- Rust toolchain (nightly, edition 2024)
-- vLLM workers with ZMQ KV-cache event publishing enabled (`--kv-transfer-config`)
-- `PYTHONHASHSEED` set to a fixed integer on each vLLM worker (required for `precise` policy)
+```yaml
+request_paths:
+  - "/api/v1/completions"
+  - "/api/v1/chat/completions"
+passthrough_paths:
+  - "/api/v1/models"
+```
+
+See [`docs/request-paths.md`](docs/request-paths.md) for details.
+
+### `/health` response
+
+```json
+{
+  "status": "ok",
+  "dispatch_mode": "direct",
+  "active_backends": 2,
+  "total_backends": 4,
+  "backends": [
+    { "id": 0, "addr": "http://vllm1:8000", "active": true,  "healthy": true  },
+    { "id": 1, "addr": "http://vllm2:8000", "active": true,  "healthy": true  },
+    { "id": 2, "addr": "http://vllm3:8000", "active": false, "healthy": true  },
+    { "id": 3, "addr": "http://vllm4:8000", "active": false, "healthy": false }
+  ]
+}
+```
+
+Each backend is probed at its `health_endpoint` (default `/health`; use `/v1/health` for vLLM/Usagi). `active` indicates whether the backend is currently in the routing pool (scaling-aware). Always returns HTTP 200.
+
+### `/metrics` response
+
+```json
+{
+  "requests_total": 1200, "requests_ok": 1195, "requests_failed": 5,
+  "cache_hits": 870, "cache_misses": 325, "cache_hit_ratio_pct": 72.80,
+  "active_instances": 2,
+  "per_backend_requests": [320, 298, 285, 292],
+  "load_imbalance_ratio": 1.09,
+  "ttfb_avg_us": 8200.5, "service_time_avg_us": 76400.2,
+  "plugin_score_avg_us": 35.1, "plugin_score_count": 1195,
+  "plugin_event_avg_us": 28.7, "plugin_event_count": 412
+}
+```
+
+## Auto-scaling
+
+Auto-scaling works in both dispatch modes. magnet automatically activates/deactivates backends from a standby pool based on `active_cost`:
+
+```yaml
+scaling:
+  enabled: true
+  scale_up_threshold: 100000   # cost threshold for scale-up
+  scale_down_threshold: 0.2    # fraction of threshold for scale-down
+  initial_active: 1            # start with 1 active backend
+```
+
+- **Scale-up**: all active backends have `active_cost >= scale_up_threshold` → activate the next standby backend.
+- **Scale-down**: average `active_cost` across all active backends < `threshold × scale_up_threshold` → deactivate the last active backend.
+
+Default is **disabled**. See [`docs/request-paths.md`](docs/request-paths.md) for the CLI flags.
+
+## Affinity plugins
+
+Plugins are WASM components compiled against the WIT world in [`src/wit/affinity-strategy.wit`](src/wit/affinity-strategy.wit). See [`docs/affinity-plugin.md`](docs/affinity-plugin.md) for the full guide.
+
+### Built-in plugins
+
+| Plugin | Location | Strategy |
+|--------|----------|----------|
+| Round-Robin | [`plugins/round-robin`](plugins/round-robin) | Cycles through backends in order |
+| Least-Loaded | [`plugins/least-loaded`](plugins/least-loaded) | Prefers the backend with the lowest active cost |
+
+To write your own plugin, see the [`docs/affinity-plugin.md`](docs/affinity-plugin.md) guide and the WIT world in [`src/wit/affinity-strategy.wit`](src/wit/affinity-strategy.wit).
+
+## ZMQ Event Transport
+
+When `event_transport.type = zmq`, magnet connects a ZMQ SUB socket to each backend and receives raw MsgPack KVEventBatch messages. The raw bytes are forwarded to the WASM plugin's `on_backend_event` without modification — all parsing happens inside the plugin.
+
+On startup, if `replay_port` is configured, magnet first replays historical events (via a ZMQ REQ socket) before starting the live subscription. This ensures the plugin's cache state is up to date after a scheduler restart.
+
+Both the startup replay and the live SUB connection use the same `connect_timeout_ms` and `max_retries` settings. `max_retries` (default: 0) means retry forever with capped exponential backoff; the replay always completes (or exhausts its retries) before the SUB connects, so retrying the replay can never race with a live event for the same backend.
+
+CLI equivalent:
+```bash
+magnet-bin --config config.yaml \
+  --zmq-pub-port 5557 \
+  --zmq-replay-port 5558
+```
+
+## Configuration
+
+See [`config.example.yaml`](config.example.yaml) for a fully annotated reference. Key CLI flags:
+
+```
+--config <path>                YAML config file (default: config.yaml)
+--listen <addr>                Override listen address
+--listen-port <port>           Override listen port
+--backend <url>                Backend URL (repeatable, replaces config backends)
+--mode <direct|push-pull>      Override dispatch mode
+--request-path <path>          Scheduling path (repeatable)
+--passthrough-path <path>      Passthrough path (repeatable)
+--max-body-size <bytes>        Max HTTP request body size (default: 67108864 = 64 MiB)
+--scaling-enabled              Enable auto-scaling
+--scale-up-threshold <n>       Cost threshold for scale-up
+--scale-down-threshold <f>     Fraction threshold for scale-down
+--initial-active <n>           Number of initially active backends
+--zmq-pub-port <port>          Default ZMQ PUB port for KV-cache events
+--zmq-replay-port <port>       ZMQ REQ port for event replay on startup
+```
 
 ## Building
 
 ```bash
+# Main binary
 cargo build --release
+
+# Bundled plugins (requires the wasm32-wasip2 target)
+# See rust-toolchain.toml — nightly is required.
+cargo build -p round-robin -p least-loaded --release
+
+# LLM KV-cache affinity plugin (standalone crate, outside this workspace)
+cargo build --release --target wasm32-wasip2 \
+  --manifest-path ../evaluation/code/llm-kvcache-affinity/Cargo.toml
 ```
 
-## Usage
-
-```text
-scheduler --policy <POLICY> --server-addrs <ADDR>... [OPTIONS]
-```
-
-### Examples
-
-**Direct + Precise routing (KV-cache aware):**
+## Running
 
 ```bash
-scheduler \
-  --mode direct \
-  --policy precise \
-  --server-addrs 192.168.1.10 192.168.1.11 \
-  --server-port 8000 \
-  --model meta-llama/Llama-3-8B-Instruct \
-  --python-hash-seed 42 \
-  --http-port 8080
-```
-
-**Hybrid Push-Pull + Precise routing:**
-
-```bash
-scheduler \
-  --mode push-pull \
-  --policy precise \
-  --server-addrs 192.168.1.10 192.168.1.11 \
-  --model meta-llama/Llama-3-8B-Instruct \
-  --python-hash-seed 42 \
-  --push-batch-size 256 \
-  --push-batch-timeout-ms 10 \
-  --pull-batch-size 32
-```
-
-**Direct + Load-aware routing:**
-
-```bash
-scheduler \
-  --mode direct \
-  --policy load-aware \
-  --server-addrs 192.168.1.10 192.168.1.11 \
-  --model meta-llama/Llama-3-8B-Instruct
-```
-
-**Direct + Random routing (baseline):**
-
-```bash
-scheduler \
-  --mode direct \
-  --policy random \
-  --server-addrs 192.168.1.10 192.168.1.11
-```
-
-### All Options
-
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--server-addrs` | *(required)* | vLLM worker IP addresses (one per instance) |
-| `--policy` | *(required)* | Routing policy: `precise`, `load-aware`, `random` |
-| `--mode` | `direct` | Dispatch mode: `direct` or `push-pull` |
-| `--server-port` | `8000` | HTTP port exposed by vLLM workers |
-| `--server-prefix` | `/api` | URL path prefix on vLLM workers |
-| `--model` | — | HuggingFace model ID or local path (required for `precise` and `load-aware`) |
-| `--python-hash-seed` | — | `PYTHONHASHSEED` of the vLLM process (required for `precise`) |
-| `--pub-port` | `5557` | ZMQ SUB port for KV-cache events |
-| `--replay-port` | `5558` | ZMQ REQ port for event replay / gap recovery |
-| `--http-port` | `8080` | HTTP port this scheduler listens on |
-| `--kv-cache-block-size` | `16` | Block size; must match vLLM `--block-size` |
-| `--push-batch-size` | `16` | Max requests the Executor accumulates before pushing to Usagi (`push-pull` mode only) |
-| `--push-batch-timeout-ms` | `100` | Max time (ms) the Executor waits to fill a push batch (`push-pull` mode only) |
-| `--pull-batch-size` | `1` | Max requests returned by `GET /api/pull` per call (`push-pull` mode only) |
-| `--pull-timeout-ms` | `5000` | Long-polling timeout (ms) for `GET /api/pull` when the queue is empty (`push-pull` mode only) |
-| `--load-penalty` | `0.1` | Load penalty multiplier for cache-aware routing |
-| `--seed` | `42` | RNG seed for tie-breaking |
-| `--summary-interval-secs` | `30` | Interval (s) for printing per-instance cache statistics |
-| `--metrics` | `false` | Enable per-request metrics collection (TTFT, latency, serving instance) |
-| `--metrics-dir` | `.` | Directory where the metrics CSV file is written (requires `--metrics`) |
-
-### Logging
-
-Set the `RUST_LOG` environment variable:
-
-```bash
-RUST_LOG=info scheduler --policy precise ...
-RUST_LOG=debug scheduler --policy precise ...  # verbose
-```
-
-## API Endpoints
-
-### Standard proxy (all policies)
-
-| Method | Path | Description |
-|--------|------|-------------|
-| `POST` | `/v1/chat/completions` | OpenAI chat completion |
-| `POST` | `/v1/completions` | OpenAI text completion |
-| `GET` | `/v1/models` | List available models |
-| `GET` | `/health` | Health check across all workers |
-
-### Direct proxy (bypass routing — for testing)
-
-| Method | Path | Description |
-|--------|------|-------------|
-| `POST` | `/api/{n}/v1/chat/completions` | Forward directly to worker `n` |
-| `POST` | `/api/{n}/v1/completions` | Forward directly to worker `n` |
-| `GET` | `/api/{n}/v1/models` | Models from worker `n` |
-| `GET` | `/api/{n}/health` | Health of worker `n` |
-
-### Pull scheduling endpoints (pull policy only)
-
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/api/pull/{instance_id}` | Usagi pulls up to `--pull-batch-size` requests. If the queue is empty, the call long-polls up to `--pull-timeout-ms` waiting for a new request. Returns 204 if still empty after the timeout. |
-| `POST` | `/api/complete/{request_id}` | Usagi streams response bytes back to the waiting client |
-| `POST` | `/api/ready/{instance_id}` | Usagi signals the Executor in push-only mode (when `SCHEDULER_PULL=false`) |
-
-## Architecture
-
-```text
-src/
-├── main.rs                      # CLI entry point, server setup
-├── api/
-│   ├── endpoints.rs             # HTTP route handlers
-│   └── models/
-│       ├── openai.rs            # OpenAI request/response types
-│       └── push.rs              # Batch push types (pull scheduling)
-├── cache_affinity/
-│   ├── index.rs                 # Cache scoring: tokenize → hash → prefix match
-│   ├── listener.rs              # ZMQ subscriber, per-instance block map
-│   ├── kv_event.rs              # MessagePack event deserialization
-│   └── stats.rs                 # Block lifetime statistics
-├── routing/
-│   ├── routing.rs               # Policy selection, proxy forwarding, RAII load tracking
-│   ├── queue.rs                 # Per-instance FIFO queues (pull scheduling)
-│   ├── executor.rs              # Batch executor (accumulates and pushes to Usagi)
-│   └── metrics.rs               # Per-request metrics (TTFT, latency) — CSV writer and stream wrapper
-└── utils/
-    ├── tokenizer.rs             # HuggingFace tokenizer wrapper
-    ├── chat_template.rs         # Jinja2 chat template rendering
-    └── hasher.rs                # CBOR + SHA256 block hashing (matches vLLM v0.11+)
-```
-
-### KV-Cache Scoring
-
-For each incoming request the scheduler:
-
-1. Tokenizes the request using the same model tokenizer as vLLM
-2. Chunks the token sequence into blocks of `--kv-cache-block-size` tokens
-3. Computes a SHA256 hash chain over the blocks (CBOR encoding, parent chaining — matches vLLM's internal formula)
-4. Counts consecutive hash hits in each instance's block map
-5. Adjusts the score by active token load: `adjusted = (hits × block_size) - (load_penalty × active_tokens)`, where `active_tokens` counts both input and output tokens in flight
-6. Routes to the instance with the highest adjusted score
-
-### Pull Scheduling Flow
-
-Pull scheduling is designed for **serverless deployments** where vLLM instances are not continuously running but are instead activated on demand. In this model, each serverless instance runs **Usagi**, a wrapper that manages the local vLLM process and communicates with the scheduler.
-
-Rather than the scheduler pushing work to always-on workers, Usagi instances **pull** requests when they are ready to serve them.
-
-```text
-┌─────────────────────────────────────────────────────────────────────┐
-│  Serverless environment                                             │
-│                                                                     │
-│   ┌──────────────────────┐     ┌──────────────────────┐             │
-│   │  Usagi instance 0    │     │  Usagi instance 1    │    ...      │
-│   │  ┌────────────────┐  │     │  ┌────────────────┐  │             │
-│   │  │   vLLM process │  │     │  │   vLLM process │  │             │
-│   │  └────────────────┘  │     │  └────────────────┘  │             │
-│   └──────────┬───────────┘     └──────────┬───────────┘             │
-│              │  pull / complete           │  pull / complete        │
-└──────────────┼────────────────────────────┼─────────────────────────┘
-               │                            │
-               ▼                            ▼
-        ┌──────────────────────────────────────────┐
-        │              Scheduler                   │
-        │  (KV-cache aware queue per instance)     │
-        └──────────────────────┬───────────────────┘
-                               │
-                           Clients
-```
-
-**Step-by-step flow:**
-
-1. A client sends a standard OpenAI request to the scheduler.
-2. The scheduler scores all instances by KV-cache prefix match and enqueues the request in the best instance's queue. The client connection is held open.
-3. The per-instance **Executor** accumulates requests up to `--push-batch-size` or `--push-batch-timeout-ms`, then **pushes the batch** to Usagi via `POST /push`.
-4. Usagi spawns one async task per request in the initial batch, then **continuously pulls** more via `GET /pull/{instance_id}` (up to `--pull-batch-size` items per call), spawning each as it arrives. If `--scheduler-max-in-flight` is set, the pull loop pauses when that many tasks are already in flight, preventing vLLM from being overwhelmed by concurrent prefill.
-5. Usagi streams each response back via `POST /complete/{request_id}`; the scheduler forwards bytes to the waiting client.
-6. When the queue returns 204 **and** all in-flight tasks have completed, Usagi calls `POST /api/ready/{instance_id}`, waking the Executor for the next batch.
-
-**Signalling invariant:** the Executor is unblocked only when the queue is empty **and** all Usagi in-flight work is done — never while requests are still being processed.
-
-**Push vs pull batch size:** `--push-batch-size` / `--push-batch-timeout-ms` control how the Executor groups requests before sending them to Usagi (affects KV-cache routing locality and scheduling latency). `--pull-batch-size` controls how many items Usagi fetches per `GET /pull` call (affects burst size into vLLM, orthogonal to push batching).
-
-**Rate control:** to prevent burst submission to vLLM, set `--scheduler-max-in-flight` on each Usagi instance. The recommended value follows Little's Law: `arrival_rate_per_instance × avg_service_time`. For example, 75 req/s × 3 s = 225.
-
-### Block Hash Reproducibility
-
-The hashing algorithm matches vLLM's `sha256_cbor` implementation (v0.11+). For scores to align with actual cache contents, `PYTHONHASHSEED` must be set to a fixed value on the vLLM process and passed via `--python-hash-seed`:
-
-```bash
-PYTHONHASHSEED=42 python -m vllm.entrypoints.openai.api_server ...
-scheduler --policy precise --python-hash-seed 42 ...
-```
-
-## Running Tests
-
-```bash
-cargo test
+./target/release/magnet-bin --config config.yaml
 ```

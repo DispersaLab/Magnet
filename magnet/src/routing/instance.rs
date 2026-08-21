@@ -1,192 +1,219 @@
-use std::sync::{
-    Arc, Mutex,
-    atomic::{AtomicUsize, Ordering},
-};
-use tokio::sync::Notify;
+use std::collections::VecDeque;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use tokio::sync::{Mutex, Notify};
 
-use crate::routing::queue::{InstanceQueue, QueuedRequest};
+static NEXT_ID: AtomicU32 = AtomicU32::new(0);
 
-pub struct InstanceHandles {
+/// A request that has been accepted and is waiting to be dispatched to a backend.
+///
+/// The payload is kept as a raw, already-validated JSON fragment so it can be
+/// forwarded to backends verbatim without re-parsing or re-serializing the body.
+pub struct QueuedRequest {
+    pub request_id: String,
+    pub payload: Box<serde_json::value::RawValue>,
+}
+
+/// Borrowed, serializable view of a queued request used to build push/pull
+/// response bodies without rebuilding a `serde_json::Value` tree.
+#[derive(serde::Serialize)]
+pub struct RequestRef<'a> {
+    pub request_id: &'a str,
+    pub payload: &'a serde_json::value::RawValue,
+}
+
+impl QueuedRequest {
+    pub fn as_wire(&self) -> RequestRef<'_> {
+        RequestRef {
+            request_id: &self.request_id,
+            payload: &self.payload,
+        }
+    }
+}
+
+/// Per-backend state: queue, batch parameters, inter-task notification handles,
+/// and the accumulated active cost of all in-flight requests.
+pub struct BackendState {
+    pub id: usize,
+    pub addr: String,
+    pub name: Option<String>,
+    /// Forwarding path for Direct mode (e.g. `/process`). Set from `BackendConfig::endpoint`.
+    pub endpoint: Option<String>,
+    /// Push path for PushPull mode. Defaults to `/push`.
+    pub push_endpoint: String,
+    /// Health check path for GET /health probing. Defaults to `/health`.
+    /// For vLLM/Usagi backends use `/v1/health`.
+    pub health_endpoint: String,
+    pub queue: Mutex<VecDeque<QueuedRequest>>,
     pub notify_enqueued: Arc<Notify>,
     pub notify_ready: Arc<Notify>,
-}
-
-pub struct Instance {
-    pub id: usize,
-    pub server_addr: String,
-    pub active_tokens: AtomicUsize,
-    /// Request queue — Some only in PushPull dispatch mode.
-    pub queue: Option<Mutex<InstanceQueue>>,
-    /// Notification handles — Some only in PushPull dispatch mode.
-    pub handles: Option<InstanceHandles>,
     pub push_batch_size: usize,
     pub pull_batch_size: usize,
+    /// Sum of the plugin-defined costs of all in-flight requests on this backend.
+    /// Incremented when a request is dispatched; decremented via LoadCostGuard
+    /// when the response stream ends.
+    active_cost: AtomicU64,
+    /// Total requests successfully completed by this backend.
+    requests_completed: AtomicU64,
 }
 
-impl Instance {
-    /// Create an instance for DirectForwarding mode (no queue).
-    pub fn new_direct(id: usize, server_addr: String) -> Self {
-        Self {
-            id,
-            server_addr,
-            active_tokens: AtomicUsize::new(0),
-            queue: None,
-            handles: None,
-            push_batch_size: 0,
-            pull_batch_size: 0,
-        }
-    }
-
-    /// Create an instance for PushPull mode (with queue and notification handles).
-    pub fn new_pushpull(
-        id: usize,
-        server_addr: String,
+#[hotpath::measure_all]
+impl BackendState {
+    pub fn new(
+        addr: String,
+        name: Option<String>,
+        endpoint: Option<String>,
+        push_endpoint: Option<String>,
+        health_endpoint: Option<String>,
         push_batch_size: usize,
         pull_batch_size: usize,
-    ) -> Self {
-        let notify_enqueued = Arc::new(Notify::new());
-        let notify_ready = Arc::new(Notify::new());
-        Self {
+    ) -> Arc<Self> {
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed) as usize;
+        Arc::new(Self {
             id,
-            server_addr,
-            active_tokens: AtomicUsize::new(0),
-            queue: Some(Mutex::new(InstanceQueue::new())),
-            handles: Some(InstanceHandles {
-                notify_enqueued,
-                notify_ready,
-            }),
+            addr,
+            name,
+            endpoint,
+            push_endpoint: push_endpoint.unwrap_or_else(|| "/push".to_string()),
+            health_endpoint: health_endpoint.unwrap_or_else(|| "/health".to_string()),
+            queue: Mutex::new(VecDeque::new()),
+            notify_enqueued: Arc::new(Notify::new()),
+            notify_ready: Arc::new(Notify::new()),
             push_batch_size,
             pull_batch_size,
+            active_cost: AtomicU64::new(0),
+            requests_completed: AtomicU64::new(0),
+        })
+    }
+
+    pub fn active_cost(&self) -> u64 {
+        self.active_cost.load(Ordering::Relaxed)
+    }
+
+    pub fn add_cost(&self, cost: u64) {
+        self.active_cost.fetch_add(cost, Ordering::Relaxed);
+    }
+
+    pub fn sub_cost(&self, cost: u64) {
+        self.active_cost.fetch_sub(cost, Ordering::Relaxed);
+    }
+
+    pub fn inc_requests_completed(&self) {
+        self.requests_completed.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn requests_completed(&self) -> u64 {
+        self.requests_completed.load(Ordering::Relaxed)
+    }
+
+    pub async fn enqueue(&self, req: QueuedRequest) {
+        self.queue.lock().await.push_back(req);
+        self.notify_enqueued.notify_one();
+    }
+
+    pub async fn pull_batch(&self, max: usize) -> Vec<QueuedRequest> {
+        let mut q = self.queue.lock().await;
+        let n = max.min(q.len());
+        q.drain(..n).collect()
+    }
+
+    /// Re-insert a batch at the front of the queue, preserving original FIFO order.
+    /// Used by the executor to recover requests when a push to the backend fails.
+    pub async fn prepend_batch(&self, items: Vec<QueuedRequest>) {
+        if items.is_empty() {
+            return;
         }
-    }
-
-    pub fn active_token_count(&self) -> usize {
-        self.active_tokens.load(Ordering::Relaxed)
-    }
-
-    /// Enqueue a request and notify the executor.
-    pub fn enqueue_request(&self, request: QueuedRequest) {
-        if let (Some(q), Some(h)) = (&self.queue, &self.handles) {
-            q.lock().unwrap().push(request);
-            h.notify_enqueued.notify_one();
+        let mut q = self.queue.lock().await;
+        for item in items.into_iter().rev() {
+            q.push_front(item);
         }
+        self.notify_enqueued.notify_one();
     }
 
-    /// Pull up to `max` requests from the queue.
-    pub fn pull_batch(&self, max: usize) -> Vec<QueuedRequest> {
-        if let Some(q) = &self.queue {
-            q.lock().unwrap().pull_batch(max)
-        } else {
-            vec![]
-        }
-    }
-
-    /// Pull a single request from the queue.
-    pub fn pull_one(&self) -> Option<QueuedRequest> {
-        if let Some(q) = &self.queue {
-            q.lock().unwrap().pull()
-        } else {
-            None
-        }
-    }
-
-    pub fn is_queue_empty(&self) -> bool {
-        self.queue
-            .as_ref()
-            .map(|q| q.lock().unwrap().is_empty())
-            .unwrap_or(true)
-    }
-
-    /// Signal the executor that Usagi is ready for the next batch.
     pub fn signal_ready(&self) {
-        if let Some(h) = &self.handles {
-            h.notify_ready.notify_one();
-        }
-    }
-
-    /// Suspend until at least one request is enqueued.
-    pub async fn wait_for_enqueued(&self) {
-        if let Some(h) = &self.handles {
-            h.notify_enqueued.notified().await;
-        }
+        self.notify_ready.notify_one();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
-    fn make_instance() -> Instance {
-        Instance::new_pushpull(0, "http://localhost:8000".to_string(), 16, 1)
+    fn make_backend() -> Arc<BackendState> {
+        BackendState::new(
+            "http://localhost:9000".to_string(),
+            None,
+            Some("/process".to_string()),
+            None,
+            None,
+            4,
+            2,
+        )
     }
 
-    fn make_req(id: &str) -> QueuedRequest {
+    fn req(id: &str) -> QueuedRequest {
         QueuedRequest {
             request_id: id.to_string(),
-            payload: json!({"id": id}),
-            kv_score: 0,
-            total_input_tokens: 0,
+            payload: serde_json::value::RawValue::from_string("null".to_string()).unwrap(),
         }
-    }
-
-    #[test]
-    fn enqueue_and_pull_roundtrip() {
-        let inst = make_instance();
-        inst.enqueue_request(make_req("req-1"));
-        let pulled = inst.pull_one().unwrap();
-        assert_eq!(pulled.request_id, "req-1");
-        assert!(inst.pull_one().is_none());
-        assert!(inst.is_queue_empty());
-    }
-
-    #[test]
-    fn direct_mode_has_no_queue() {
-        let inst = Instance::new_direct(0, "http://localhost:8000".to_string());
-        assert_eq!(inst.pull_batch(10).len(), 0);
-        assert!(inst.pull_one().is_none());
-        assert!(inst.is_queue_empty());
-    }
-
-    #[test]
-    fn pull_batch_fifo_and_max() {
-        let inst = make_instance();
-        for i in 0..4u32 {
-            inst.enqueue_request(make_req(&i.to_string()));
-        }
-        let batch = inst.pull_batch(2);
-        assert_eq!(batch.len(), 2);
-        assert_eq!(batch[0].request_id, "0");
-        assert_eq!(batch[1].request_id, "1");
-        // 2 remain
-        let rest = inst.pull_batch(10);
-        assert_eq!(rest.len(), 2);
-        assert!(inst.is_queue_empty());
     }
 
     #[tokio::test]
-    async fn start_response_delivers_channel() {
-        use actix_web::web::Bytes;
-        use dashmap::DashMap;
-        use tokio::sync::{mpsc, oneshot};
+    async fn enqueue_pull_fifo_order() {
+        let b = make_backend();
+        b.enqueue(req("a")).await;
+        b.enqueue(req("b")).await;
+        b.enqueue(req("c")).await;
+        let batch = b.pull_batch(3).await;
+        let ids: Vec<_> = batch.iter().map(|r| r.request_id.as_str()).collect();
+        assert_eq!(ids, ["a", "b", "c"]);
+    }
 
-        // Mirror State::enqueue / State::start_response logic at unit level.
-        type ByteResult = Result<Bytes, Box<dyn std::error::Error + Send + Sync>>;
-        let pending: DashMap<String, oneshot::Sender<mpsc::Receiver<ByteResult>>> = DashMap::new();
+    #[tokio::test]
+    async fn pull_batch_respects_max() {
+        let b = make_backend();
+        for id in ["x", "y", "z"] {
+            b.enqueue(req(id)).await;
+        }
+        let batch = b.pull_batch(2).await;
+        assert_eq!(batch.len(), 2);
+        assert_eq!(batch[0].request_id, "x");
+        assert_eq!(batch[1].request_id, "y");
+    }
 
-        let req_id = "req-abc".to_string();
-        let (tx, rx) = oneshot::channel();
-        pending.insert(req_id.clone(), tx);
+    #[tokio::test]
+    async fn prepend_batch_restores_fifo_order() {
+        let b = make_backend();
+        b.enqueue(req("c")).await;
+        b.enqueue(req("d")).await;
 
-        // start_response logic
-        let (_, client_tx) = pending.remove(&req_id).unwrap();
-        let (byte_tx, byte_rx) = mpsc::channel(64);
-        let _ = client_tx.send(byte_rx);
+        // Simulate: "a" and "b" were pulled and the push failed
+        let failed = vec![req("a"), req("b")];
+        b.prepend_batch(failed).await;
 
-        // Client side: receive the byte channel
-        let mut byte_rx = rx.await.unwrap();
-        byte_tx.send(Ok(Bytes::from("hello"))).await.unwrap();
-        let received = byte_rx.recv().await.unwrap().unwrap();
-        assert_eq!(received, Bytes::from("hello"));
+        let batch = b.pull_batch(4).await;
+        let ids: Vec<_> = batch.iter().map(|r| r.request_id.as_str()).collect();
+        assert_eq!(ids, ["a", "b", "c", "d"]);
+    }
+
+    #[tokio::test]
+    async fn prepend_empty_batch_is_noop() {
+        let b = make_backend();
+        b.enqueue(req("only")).await;
+        b.prepend_batch(vec![]).await;
+        let batch = b.pull_batch(10).await;
+        assert_eq!(batch.len(), 1);
+        assert_eq!(batch[0].request_id, "only");
+    }
+
+    #[test]
+    fn active_cost_add_sub() {
+        let b = make_backend();
+        assert_eq!(b.active_cost(), 0);
+        b.add_cost(5);
+        b.add_cost(3);
+        assert_eq!(b.active_cost(), 8);
+        b.sub_cost(3);
+        assert_eq!(b.active_cost(), 5);
     }
 }

@@ -12,6 +12,14 @@ An inference server wrapping [vLLM](https://github.com/vllm-project/vllm). Usagi
 
 A trace-replay load generator written in Rust. It replays pre-recorded request traces against an inference endpoint, honouring the original inter-arrival times, and records per-request latency metrics (TTFT, TPOT, end-to-end latency).
 
+### `llm-kvcache-affinity/`
+
+The KV-cache-aware affinity plugin used by Magnet in the LLM experiments. Compiled to a WASM component (`wasm32-wasip2`) and loaded by `magnet-bin` at runtime, it tokenizes each prompt, computes vLLM's block hash chain, and scores backends by consecutive prefix cache hits minus a load penalty. See [`llm-kvcache-affinity/README.md`](llm-kvcache-affinity/README.md).
+
+### `least-loaded-tokens/`
+
+An affinity plugin that scores backends purely by their active token load, ignoring cache locality. Used as an ablation variant in Artifact 3.
+
 ### `kv-cache-router/`
 
 A router used as a baseline in the routing-strategy comparison (Artifact 2). It simulates several KV-cache-aware routing strategies (e.g., cache-affinity, round-robin, random) to evaluate the impact of different routing policies in isolation.

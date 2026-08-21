@@ -7,7 +7,9 @@ This artifact provides guidelines to reproduce the ablation study presented in S
 ## Software Requirements
 
 - Usagi (see [docker/Dockerfile.cuda12](docker/Dockerfile.cuda12) or [code/usagi/README.md](../../../code/usagi/README.md))
-- Scheduler (see [magnet/README.md](../../../../magnet/README.md))
+- Magnet (see [magnet/README.md](../../../../magnet/README.md))
+- llm-kvcache-affinity plugin (see [code/llm-kvcache-affinity/README.md](../../../code/llm-kvcache-affinity/README.md))
+- least-loaded-tokens plugin (see [code/least-loaded-tokens/](../../../code/least-loaded-tokens/))
 - GuideLLM 0.3.1 (see [dependencies/guidellm/README.md](../../../dependencies/guidellm-0.3.1/README.md))
 
 ## Hardware Requirements
@@ -74,84 +76,123 @@ usagi \
 
 > **Only Push variant:** for the [Only Push + Least Loaded](#workflow---only-push--least-loaded) experiment, disable worker pulling by setting `SCHEDULER_PULL=false` in the environment before starting Usagi.
 
-## Workflow - Hybrid + Least Loaded
+### Prerequisites
 
-This setup uses Magnet in **push-pull** mode (workers actively pull requests) with a **load-aware** (least-loaded) routing policy.
-
-On the **scheduler node**:
+Build magnet, the llm-kvcache-affinity plugin, and the least-loaded-tokens plugin (from the repo root `Magnet/`):
 
 ```bash
-scheduler \
-  --server-addrs "${SERVER_IP_1}" \
-  --server-addrs "${SERVER_IP_2}" \
-  --server-addrs "${SERVER_IP_3}" \
-  --server-addrs "${SERVER_IP_4}" \
-  --mode push-pull \
-  --policy load-aware \
-  --push-batch-size 256 \
-  --pull-batch-size 32 \
-  --push-batch-timeout-ms 10 \
-  --model "openai/gpt-oss-20b" \
-  --metrics \
-  --metrics-dir "${RESULTS_DIR}" &
+cargo build --release \
+  --manifest-path magnet/Cargo.toml
+cargo build --release --target wasm32-wasip2 \
+  --manifest-path evaluation/code/llm-kvcache-affinity/Cargo.toml
+cargo build --release --target wasm32-wasip2 \
+  --manifest-path evaluation/code/least-loaded-tokens/Cargo.toml
+```
+
+Or use the Docker image (see [SLURM.md](SLURM.md)) which builds and packages all three automatically.
+
+## Workflow - Hybrid + Least Loaded
+
+This setup uses Magnet in **push-pull** mode (workers actively pull requests) with the **least-loaded-tokens** plugin, which routes by least active in-flight tokens (load-aware).
+
+On the **scheduler node**, resolve the config:
+
+```bash
+MODEL_NAME="openai/gpt-oss-20b"
+
+python3 scripts/prepare_config.py \
+  --model "${MODEL_NAME}" \
+  --config config/magnet-load-aware.yaml \
+  --out /tmp/magnet-config.yaml \
+  --hf-cache-dir "${STORAGE_PATH}"
+```
+
+```bash
+SERVER_IP_1="<ip-of-server-1>"
+SERVER_IP_2="<ip-of-server-2>"
+SERVER_IP_3="<ip-of-server-3>"
+SERVER_IP_4="<ip-of-server-4>"
+```
+
+```bash
+magnet-bin \
+  --config /tmp/magnet-config.yaml \
+  --backend "http://${SERVER_IP_1}:8000" \
+  --backend "http://${SERVER_IP_2}:8000" \
+  --backend "http://${SERVER_IP_3}:8000" \
+  --backend "http://${SERVER_IP_4}:8000" \
+  --push-endpoint "/api/push" &
 ```
 
 On the **client node**, run `./scripts/run_experiment.sh` as above.
 
 ## Workflow - Hybrid + Precise
 
-This variant uses Magnet in **push-pull** mode with a **precise** KV-cache-aware routing policy. It combines pull-based dispatch with cache-locality-aware server selection.
+This variant uses Magnet in **push-pull** mode with the **llm-kvcache-affinity** plugin (precise, KV-cache-aware routing). It combines pull-based dispatch with cache-locality-aware server selection.
 
-On the **scheduler node**:
+On the **scheduler node**, resolve the config:
 
 ```bash
-scheduler \
-  --server-addrs "${SERVER_IP_1}" \
-  --server-addrs "${SERVER_IP_2}" \
-  --server-addrs "${SERVER_IP_3}" \
-  --server-addrs "${SERVER_IP_4}" \
-  --mode push-pull \
-  --policy precise \
-  --push-batch-size 256 \
-  --pull-batch-size 32 \
-  --push-batch-timeout-ms 10 \
-  --model "openai/gpt-oss-20b" \
-  --load-penalty ${LOAD_PENALTY} \
-  --python-hash-seed "42" \
-  --metrics \
-  --metrics-dir "${RESULTS_DIR}" &
+MODEL_NAME="openai/gpt-oss-20b"
+LOAD_PENALTY=0.01
+
+python3 scripts/prepare_config.py \
+  --model "${MODEL_NAME}" \
+  --config config/magnet-precise.yaml \
+  --out /tmp/magnet-config.yaml \
+  --hf-cache-dir "${STORAGE_PATH}" \
+  --load-penalty "${LOAD_PENALTY}"
+```
+
+```bash
+magnet-bin \
+  --config /tmp/magnet-config.yaml \
+  --backend "http://${SERVER_IP_1}:8000" \
+  --backend "http://${SERVER_IP_2}:8000" \
+  --backend "http://${SERVER_IP_3}:8000" \
+  --backend "http://${SERVER_IP_4}:8000" \
+  --push-endpoint "/api/push" &
 ```
 
 On the **client node**, run `./scripts/run_experiment.sh` as above.
 
 ## Workflow - Only Push + Least Loaded
 
-This variant isolates the push side of the scheduler: Magnet operates in **push-pull** mode but worker pulling is disabled (`SCHEDULER_PULL=false`), so requests are only dispatched via push. The routing policy is **load-aware**.
+This variant isolates the push side of the scheduler: Magnet operates in **push-pull** mode but worker pulling is disabled (`SCHEDULER_PULL=false`), so requests are only dispatched via push. The routing policy is the **least-loaded-tokens** plugin.
 
 On each **server node**, set `SCHEDULER_PULL=false` in the environment before starting Usagi (in addition to the common server flags above).
 
-On the **scheduler node**:
+On the **scheduler node**, resolve the config:
 
 ```bash
-scheduler \
-  --server-addrs "${SERVER_IP_1}" \
-  --server-addrs "${SERVER_IP_2}" \
-  --server-addrs "${SERVER_IP_3}" \
-  --server-addrs "${SERVER_IP_4}" \
-  --mode push-pull \
-  --policy load-aware \
-  --push-batch-size 256 \
-  --push-batch-timeout-ms 100 \
-  --model "openai/gpt-oss-20b" \
-  --metrics \
-  --metrics-dir "${RESULTS_DIR}" &
+python3 scripts/prepare_config.py \
+  --model "${MODEL_NAME}" \
+  --config config/magnet-only-push.yaml \
+  --out /tmp/magnet-config.yaml \
+  --hf-cache-dir "${STORAGE_PATH}"
+```
+
+```bash
+magnet-bin \
+  --config /tmp/magnet-config.yaml \
+  --backend "http://${SERVER_IP_1}:8000" \
+  --backend "http://${SERVER_IP_2}:8000" \
+  --backend "http://${SERVER_IP_3}:8000" \
+  --backend "http://${SERVER_IP_4}:8000" \
+  --push-endpoint "/api/push" &
 ```
 
 On the **client node**, run `./scripts/run_experiment.sh` as above.
 
+### Metrics
+
+Each Usagi instance is started with `--metrics`, writing a per-request log to `metrics_<N>/metrics.csv` (one directory per server) inside each run folder. [comparison.py](scripts/comparison.py) uses these **only** to compute the **Load Imbalance Ratio (LIR, by requests)** across instances. The per-request TTFT/latency ECDFs and the percentile table instead come from the client-side (end-to-end) per-request data in the GuideLLM JSON reports (`window_0.json`).
+
+Magnet also exposes a `GET /metrics` JSON endpoint with aggregate request/cache/load stats, scraped by the `run_job_magnet_*.sh` scripts into `results/magnet_metrics.csv` after each run.
+
 ## Aggregating Results and Generating Plots
 
-[comparison.py](comparison.py) reads results across ablation variants and runs, then produces publication-ready PDF plots and a summary table.
+[comparison.py](scripts/comparison.py) reads results across ablation variants and runs, then produces publication-ready PDF plots and a summary table.
 
 ### Expected Directory Structure
 
@@ -161,18 +202,27 @@ The `job_xxxx/` folders are generated directly by the benchmark — just copy th
 results/
 ├── hybrid_ll/
 │   └── job_xxxx/
-│       └── window_0.csv
+│       ├── window_0.json
+│       └── metrics_<N>/        # per-instance Usagi --metrics logs (N = 1..4)
 ├── hybrid_precise/
 │   └── job_xxxx/
-│       └── window_0.csv
+│       ├── window_0.json
+│       └── metrics_<N>/
 └── only_push_ll/
     └── job_xxxx/
-        └── window_0.csv
+        ├── window_0.json
+        └── metrics_<N>/
 ```
 
 To compare across multiple independent runs, add more `job_xxxx/` folders (one per run) under each variant folder.
 
 ### Running the Script
+
+The script depends on GuideLLM to read the JSON reports:
+
+```bash
+pip install guidellm==0.3.1
+```
 
 ```bash
 python3 comparison.py <root_dir> --output <output_prefix>

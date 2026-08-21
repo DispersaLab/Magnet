@@ -6,8 +6,44 @@
 # Rust build artifacts
 **/target/
 
+# Python
+.venv/
+venv/
+python-venv/
+env/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Benchmark / sweep output
+*.csv
+*.json
+*.log
+*.pdf
+*.hlog
+results/
+logs/
+logs_*/
+old_res/
+build_logs/
+experiment_outputs/
+
 # Editor
 .idea/
 .vscode/
 *.swp
 *.swo
+.superpowers/
+
+# Cloned experiment dependencies (DeathStarBench, fetched by deps/setup.sh)
+**/deps/DeathStarBench/
+
+# Datasets and models fetched by the dataset scripts
+evaluation/datasets/mooncake/models/
+evaluation/datasets/servegen/ServeGen/

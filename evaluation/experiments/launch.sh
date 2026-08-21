@@ -21,6 +21,8 @@ TAGS=(
     a3_mooncake
     a3_lambda
     a3_scaleup
+    a3p_chatalpaca
+    a3p_mooncake
 )
 
 LABELS=(
@@ -33,6 +35,8 @@ LABELS=(
     "Artifact 3  ·  Comparison — Mooncake Tool&Agent"
     "Artifact 3  ·  Lambda (Load Penalty) Sensitivity"
     "Artifact 3  ·  Scale-up Scenario"
+    "Artifact 3 (profiling)  ·  ChatAlpaca"
+    "Artifact 3 (profiling)  ·  Mooncake Tool&Agent"
 )
 
 DIRS=(
@@ -45,6 +49,8 @@ DIRS=(
     "$SCRIPT_DIR/artifact-3/comparison-mooncake"
     "$SCRIPT_DIR/artifact-3/lambda"
     "$SCRIPT_DIR/artifact-3/scale-up"
+    "$SCRIPT_DIR/artifact-3-profiling/comparison-chatalpaca"
+    "$SCRIPT_DIR/artifact-3-profiling/comparison-mooncake"
 )
 
 TYPES=(
@@ -57,6 +63,8 @@ TYPES=(
     script
     sbatch
     script
+    script
+    script
 )
 
 # Required sqsh images per experiment (checked before launching)
@@ -65,16 +73,19 @@ REQUIRED_IMAGES["a1_trace_replay"]="usagi-ngc.sqsh guidellm.sqsh load-generator.
 REQUIRED_IMAGES["a1_scaling"]="usagi-ngc.sqsh guidellm.sqsh rust.sqsh"
 REQUIRED_IMAGES["a1_poisson"]="usagi-ngc.sqsh guidellm.sqsh"
 REQUIRED_IMAGES["a2_routing"]="usagi-ngc.sqsh rust.sqsh load-generator.sqsh vllm-router.sqsh"
-REQUIRED_IMAGES["a3_ablation"]="usagi-ngc.sqsh listener.sqsh guidellm-v0.3.1.sqsh"
-REQUIRED_IMAGES["a3_chatalpaca"]="usagi-ngc.sqsh listener.sqsh load-generator.sqsh vllm-router.sqsh proxy.sqsh"
-REQUIRED_IMAGES["a3_mooncake"]="usagi-ngc.sqsh listener.sqsh guidellm-v0.3.1.sqsh vllm-router.sqsh"
-REQUIRED_IMAGES["a3_lambda"]="usagi-ngc.sqsh listener.sqsh guidellm-v0.3.1.sqsh"
-REQUIRED_IMAGES["a3_scaleup"]="usagi-ngc.sqsh listener.sqsh load-generator.sqsh"
+REQUIRED_IMAGES["a3_ablation"]="usagi-ngc.sqsh magnet.sqsh guidellm-v0.3.1.sqsh"
+REQUIRED_IMAGES["a3_chatalpaca"]="usagi-ngc.sqsh magnet.sqsh load-generator.sqsh vllm-router.sqsh proxy.sqsh"
+REQUIRED_IMAGES["a3_mooncake"]="usagi-ngc.sqsh magnet.sqsh guidellm-v0.3.1.sqsh vllm-router.sqsh"
+REQUIRED_IMAGES["a3_lambda"]="usagi-ngc.sqsh magnet.sqsh guidellm-v0.3.1.sqsh"
+REQUIRED_IMAGES["a3_scaleup"]="usagi-ngc.sqsh magnet.sqsh load-generator.sqsh"
+REQUIRED_IMAGES["a3p_chatalpaca"]="usagi-ngc.sqsh magnet.sqsh magnet-hotpath.sqsh magnet-wasm.sqsh magnet-memory.sqsh load-generator.sqsh"
+REQUIRED_IMAGES["a3p_mooncake"]="usagi-ngc.sqsh magnet.sqsh magnet-hotpath.sqsh magnet-wasm.sqsh magnet-memory.sqsh guidellm-v0.3.1.sqsh"
 
 # Indices grouped by artifact
 A1_IDXS=(0 1 2)
 A2_IDXS=(3)
 A3_IDXS=(4 5 6 7 8)
+A3P_IDXS=(9 10)
 
 # --- Helpers ---
 
@@ -146,9 +157,9 @@ check_images() {
 # --- Build flow ---
 
 build_all_images() {
-    local msg="\nThis will submit a single job to build \Zball 8 images\Zn required across all experiments:\n\n"
-    msg+="  usagi-ngc  ·  scheduler  ·  guidellm  ·  guidellm-0.3.1\n"
-    msg+="  kv-cache-router  ·  load-generator  ·  vllm-router  ·  vllm-router-proxy\n\n"
+    local msg="\nThis will submit a single job to build \Zball 12 images\Zn required across all experiments:\n\n"
+    msg+="  usagi-ngc  ·  magnet  ·  magnet-hotpath  ·  magnet-wasm  ·  magnet-memory  ·  magnet-dhat\n"
+    msg+="  guidellm  ·  guidellm-0.3.1  ·  kv-cache-router  ·  load-generator  ·  vllm-router  ·  vllm-router-proxy\n\n"
     msg+="The job runs on the \Zbdebug\Zn partition and takes up to 60 minutes.\n\nProceed?"
 
     dialog --backtitle "$BACKTITLE" \
@@ -196,7 +207,7 @@ run_experiment() {
            7 72
 
     if [ "$type" = "sbatch" ]; then
-        (cd "$dir" && sbatch --parsable -A a-g200 -p normal script/run_job_kvcache_listener.sh)
+        (cd "$dir" && sbatch --parsable -A a-g200 -p normal script/run_job_magnet.sh)
     else
         (cd "$dir" && bash scripts/launch_experiments.sh)
     fi
@@ -255,12 +266,13 @@ CHOICE=$(dialog --stdout \
     --backtitle "$BACKTITLE" \
     --title "Experiment Launcher" \
     --colors \
-    --menu "\nSelect action:\n" 18 82 7 \
+    --menu "\nSelect action:\n" 19 82 8 \
     "build"  "Build images for selected experiments" \
-    "all"    "Launch all experiments  (9 jobs across all artifacts)" \
+    "all"    "Launch all experiments  (11 jobs across all artifacts)" \
     "a1"     "\ZbArtifact 1\Zn  —  Trace Replay, Scaling, Poisson Generation" \
     "a2"     "\ZbArtifact 2\Zn  —  Routing Strategies" \
     "a3"     "\ZbArtifact 3\Zn  —  Ablation, ChatAlpaca, Mooncake, Lambda, Scale-up" \
+    "a3p"    "\ZbArtifact 3 (profiling)\Zn  —  ChatAlpaca, Mooncake Runtime Overhead" \
     "custom" "Custom selection  (pick individual experiments)")
 
 clear
@@ -274,10 +286,11 @@ fi
 
 # --- Launch path: resolve selection ---
 case "$CHOICE" in
-    all)    SELECTED_IDXS=(0 1 2 3 4 5 6 7 8) ;;
+    all)    SELECTED_IDXS=(0 1 2 3 4 5 6 7 8 9 10) ;;
     a1)     SELECTED_IDXS=("${A1_IDXS[@]}") ;;
     a2)     SELECTED_IDXS=("${A2_IDXS[@]}") ;;
     a3)     SELECTED_IDXS=("${A3_IDXS[@]}") ;;
+    a3p)    SELECTED_IDXS=("${A3P_IDXS[@]}") ;;
     custom)
         RAW=$(pick_experiments "Custom Selection" "\nUse SPACE to toggle, ENTER to confirm:\n")
         clear

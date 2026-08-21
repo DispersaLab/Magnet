@@ -1,0 +1,28 @@
+# Magnet scheduler in front of the FaaSKeeper distributor.
+#
+# Rendered by run_experiment.sh via envsubst: ${WASM_PATH}, ${DISTRIBUTOR_FN_URL},
+# ${MAGNET_PORT}, ${PUSH_BATCH_SIZE}.
+#
+# Identical for the pushonly and the pullpush arm, for the same reason as the writer
+# template: only the Lambda's MAGNET_PULL_ENABLED differs between the two.
+
+listen_addr: "0.0.0.0"
+listen_port: ${MAGNET_PORT}
+dispatch_mode: push_pull
+push_batch_size: ${PUSH_BATCH_SIZE}
+push_batch_timeout_ms: 10
+pull_batch_size: 1
+pull_timeout_ms: 5000
+log_level: "info"
+
+event_transport:
+  type: http
+
+plugin:
+  affinity_plugin: "${WASM_PATH}"
+  wasm_pool_size: 4
+  affinity_plugin_timeout_ms: 5000
+
+backends:
+  - addr: "${DISTRIBUTOR_FN_URL}"
+    name: "distributor-0"

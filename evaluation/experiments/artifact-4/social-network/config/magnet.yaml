@@ -1,0 +1,27 @@
+listen_addr: "0.0.0.0"
+listen_port: 8085
+dispatch_mode: push_pull
+push_batch_size: 500
+push_batch_timeout_ms: 10
+pull_batch_size: 1
+pull_timeout_ms: 5000
+log_level: "info"
+
+event_transport:
+  type: http
+
+plugin:
+  # Filled in by run_experiment.sh via envsubst
+  affinity_plugin: "${WASM_PATH}"
+  wasm_pool_size: 32
+  affinity_plugin_timeout_ms: 5000
+
+backends:
+  - addr: "http://127.0.0.1:9000"
+    name: "post-storage-0"
+  - addr: "http://127.0.0.1:9001"
+    name: "post-storage-1"
+  - addr: "http://127.0.0.1:9002"
+    name: "post-storage-2"
+  - addr: "http://127.0.0.1:9003"
+    name: "post-storage-3"

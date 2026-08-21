@@ -79,8 +79,8 @@ def load_csv_timestamps(csv_path: str, required_turns: int, time_range: str | No
     return df['TIMESTAMP'].tolist()
 
 def main():
-    parser = argparse.ArgumentParser(description="Generate a realistic conversational trace matching Azure traffic peaks.")
-    parser.add_argument('--csv-dataset', required=True, help="Path to the Azure LLM Inference Trace CSV.")
+    parser = argparse.ArgumentParser(description="Generate a realistic conversational trace matching Servegen traffic peaks.")
+    parser.add_argument('--csv-dataset', required=True, help="Path to the Servegen Trace CSV.")
     parser.add_argument('--chat-dataset', required=True, help="Path to the Chat Alpaca dataset (JSON/JSONL).")
     parser.add_argument('--time-range', type=str, default=None, help="Time window filter (e.g., '18:00-22:00').")
     parser.add_argument('--model', default="openai/gpt-oss-20b", help="HF model ID for the chat template.")

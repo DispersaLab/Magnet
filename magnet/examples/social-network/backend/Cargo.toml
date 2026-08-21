@@ -1,0 +1,24 @@
+[package]
+name = "social-network-backend"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "social-network-backend"
+path = "src/main.rs"
+
+[dependencies]
+actix-web   = "4"
+tokio       = { version = "1", features = ["full"] }
+serde       = { version = "1", features = ["derive"] }
+serde_json  = "1"
+reqwest     = { version = "0.12", features = ["json", "multipart", "http2"] }
+bytes       = "1"
+mongodb     = "3"
+redis       = { version = "0.27", features = ["tokio-comp"] }
+lru         = "0.12"
+anyhow      = "1"
+env_logger  = "0.11"
+log         = "0.4"
+clap        = { version = "4", features = ["derive", "env"] }
+futures     = "0.3"

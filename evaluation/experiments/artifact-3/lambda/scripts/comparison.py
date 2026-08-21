@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+import pandas as pd
+import matplotlib.pyplot as plt
+import matplotlib.gridspec as gridspec
+import seaborn as sns
+import numpy as np
+import os
+import glob
+import argparse
+
+# --- STYLE CONFIGURATION ---
+COLORBLIND_COLORS = [
+    '#0072b2', '#d55e00', '#009e73', '#e69f00', 
+    '#cc79a7', '#56b4e9', '#f0e442', '#000000'
+]
+
+def apply_publication_style():
+    """Configure matplotlib for academic papers (double column)"""
+    plt.rcParams.update({
+        'figure.figsize': (3.5, 2.9),
+        'figure.dpi': 300,
+        'font.size': 6,
+        'axes.labelsize': 6,
+        'axes.titlesize': 6,
+        'xtick.labelsize': 5,
+        'ytick.labelsize': 5,
+        'legend.fontsize': 5,
+        'lines.linewidth': 0.8,
+        'lines.markersize': 2.5,
+        'axes.linewidth': 0.5,
+        'xtick.direction': 'in',
+        'ytick.direction': 'in',
+        'legend.frameon': False,
+    })
+
+# --- DATA LOADING & PROCESSING ---
+
+def load_all_results(root_dir):
+    dataframes = []
+    if not os.path.isdir(root_dir):
+        raise NotADirectoryError(f"Directory {root_dir} not found.")
+
+    for strategy in os.listdir(root_dir):
+        strat_path = os.path.join(root_dir, strategy)
+        if not os.path.isdir(strat_path): continue
+
+        for run_job in os.listdir(strat_path):
+            run_path = os.path.join(strat_path, run_job)
+            if not os.path.isdir(run_path): continue
+
+            csv_files = glob.glob(os.path.join(run_path, "window_*.csv"))
+            for csv_file in csv_files:
+                try:
+                    df = pd.read_csv(csv_file)
+                    w_id = int(os.path.basename(csv_file).replace("window_", "").replace(".csv", ""))
+                    df['window_id'] = w_id
+                    df['Strategy'] = strategy
+                    df['Run'] = run_job
+                    dataframes.append(df)
+                except Exception as e:
+                    print(f"Warning: Could not load {csv_file}: {e}")
+    if not dataframes:
+        raise ValueError(f"No window_*.csv files found in {root_dir}.")
+    return pd.concat(dataframes, ignore_index=True)
+
+def prepare_data(df):
+    cols = ['Total Requests per second mean', 'Total Tokens per second mean',
+            'Total Time to first token ms mean', 'Total Request latency mean',
+            'Total Inter token latency ms mean', 'Total Time per output token ms mean',
+            'Total Requests', 'Errored Requests', 'Incomplete Requests']
+    if 'Name' in df.columns:
+        df['Name'] = df['Name'].astype(str).str.split('@').str[-1]
+    for col in cols:
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors='coerce')
+
+    # Derive successful requests as weight for latency metrics and req/s numerator
+    errored    = df.get('Errored Requests',    pd.Series(0, index=df.index)).fillna(0)
+    incomplete = df.get('Incomplete Requests', pd.Series(0, index=df.index)).fillna(0)
+    df['Successful Requests'] = (df['Total Requests'] - errored - incomplete).clip(lower=0)
+    return df
+
+def compute_weighted_stats(df, val_col, weight_col='Successful Requests', ddof=1):
+    valid = df.dropna(subset=[val_col, weight_col])
+    if valid.empty or valid[weight_col].sum() == 0:
+        return np.nan, np.nan
+    weights, vals = valid[weight_col], valid[val_col]
+    mean = np.average(vals, weights=weights)
+    if ddof == 0:
+        var = np.average((vals - mean) ** 2, weights=weights)
+    else:
+        v1, v2 = weights.sum(), (weights ** 2).sum()
+        denom = v1**2 - v2
+        if denom <= 0: return mean, np.nan
+        var = (v1 / denom) * np.sum(weights * (vals - mean) ** 2)
+    return mean, np.sqrt(var)
+
+def aggregate_across_runs(df):
+    def agg_group(group):
+        res = {}
+
+        # Latency metrics — weighted by Successful Requests
+        l_cols = {
+            'Total Time to first token ms mean':      'Total Time to first token ms std dev',
+            'Total Request latency mean':             'Total Request latency std dev',
+            'Total Inter token latency ms mean':      'Total Inter token latency ms std dev',
+            'Total Time per output token ms mean':    'Total Time per output token ms std dev'
+        }
+        for m, s in l_cols.items():
+            res[m], res[s] = compute_weighted_stats(group, m, weight_col='Successful Requests', ddof=1)
+
+        # Throughput metrics — time-consistent mean + inter-run std dev (ddof=1)
+        for c in ['Total Requests per second mean', 'Total Tokens per second mean']:
+            v = group.dropna(subset=[c, 'Total Requests'])
+            v = v[v[c] > 0]
+
+            if not v.empty:
+                # Time denominator from Total Requests (controls window duration)
+                times = v['Total Requests'] / v['Total Requests per second mean']
+                total_time = times.sum()
+                if c == 'Total Requests per second mean':
+                    # Numerator: successful requests only
+                    res[c] = v['Successful Requests'].sum() / total_time
+                else:
+                    res[c] = (v[c] * times).sum() / total_time
+
+                # Inter-run std dev: aggregate each run, then std(ddof=1)
+                run_values = []
+                for _, run_data in group.groupby('Run'):
+                    rv = run_data.dropna(subset=[c, 'Total Requests'])
+                    rv = rv[rv[c] > 0]
+                    if rv.empty:
+                        continue
+                    r_times = rv['Total Requests'] / rv['Total Requests per second mean']
+                    r_total_time = r_times.sum()
+                    if c == 'Total Requests per second mean':
+                        val = rv['Successful Requests'].sum() / r_total_time
+                    else:
+                        val = (rv[c] * r_times).sum() / r_total_time
+                    run_values.append(val)
+
+                res[c.replace('mean', 'std dev')] = (
+                    np.std(run_values, ddof=1) if len(run_values) > 1 else 0.0
+                )
+            else:
+                res[c] = 0
+                res[c.replace('mean', 'std dev')] = 0
+
+        for c in ['Total Requests', 'Successful Requests', 'Errored Requests', 'Incomplete Requests']:
+            if c in group.columns:
+                res[c] = group[c].mean()
+        if 'Name' in group.columns:
+            res['Name'] = group['Name'].iloc[0]
+
+        return pd.Series(res)
+
+    return df.groupby(['Strategy', 'window_id']).apply(agg_group).reset_index()
+
+# --- PLOTTING ---
+
+def analyze_directory(root_dir, output_prefix="comparison"):
+    print(f"Loading and processing data from {root_dir}...")
+    df_raw = prepare_data(load_all_results(root_dir))
+    df_agg = aggregate_across_runs(df_raw).sort_values(['Strategy', 'window_id'])
+    strategies = sorted(df_agg['Strategy'].unique())
+    
+    tick_info = df_agg[['window_id', 'Name']].drop_duplicates().sort_values('window_id')
+    xticks_vals = tick_info['window_id'].values
+    xtick_labels = [str(int(x)) for x in xticks_vals]
+    color_map = {s: COLORBLIND_COLORS[i % len(COLORBLIND_COLORS)] for i, s in enumerate(strategies)}
+
+    def style_ax(ax, xl, yl, t):
+        ax.set_title(t); ax.set_xlabel(xl); ax.set_ylabel(yl)
+        ax.set_xticks(xticks_vals); ax.set_xticklabels(xtick_labels, rotation=45, ha='right')
+        ax.grid(True, ls='--', lw=0.5, alpha=0.7)
+
+    # 1. Throughput Combined (Manual Bar Plot for Reliable Error Bars)
+    fig, axes = plt.subplots(1, 2, figsize=(3.5, 2.0))
+    metrics_cfg = [
+        ('Total Requests per second mean', 'Total Requests per second std dev', 'Req/s', 'Throughput (Req)'),
+        ('Total Tokens per second mean', 'Total Tokens per second std dev', 'Tok/s', 'Throughput (Tok)')
+    ]
+
+    for ax, (m, s, yl, t) in zip(axes, metrics_cfg):
+        n_strats = len(strategies)
+        w = 0.8 / n_strats
+        for i, strat in enumerate(strategies):
+            d = df_agg[df_agg['Strategy'] == strat]
+            x_pos = [np.where(xticks_vals == val)[0][0] + (i - n_strats/2 + 0.5) * w for val in d['window_id']]
+            ax.bar(x_pos, d[m], width=w, color=color_map[strat], yerr=d[s].fillna(0), capsize=1.5, error_kw={'lw':0.8})
+        style_ax(ax, 'Turn', yl, t)
+
+    handles = [plt.Line2D([0], [0], color=color_map[s], lw=1.5) for s in strategies]
+    fig.legend(handles, strategies, loc='lower center', bbox_to_anchor=(0.5, 0.02), ncol=min(2, len(strategies)), frameon=False)
+    fig.tight_layout(rect=[0, 0.15, 1, 1])
+    fig.savefig(f'{output_prefix}_throughput_combined.pdf'); plt.close()
+
+    # 2. Combined Latency + TTFT Figure (Shaded Bands)
+    fig, (ax_l, ax_tt) = plt.subplots(1, 2, figsize=(3.5, 1.6))
+    plot_cfg = [
+        (ax_l, 'Total Request latency mean', 'Total Request latency std dev', 'Time (s)', 'Latency', 'x'),
+        (ax_tt, 'Total Time to first token ms mean', 'Total Time to first token ms std dev', 'Time (ms)', 'TTFT', 'o'),
+    ]
+    for ax, m, s, yl, t, mark in plot_cfg:
+        for strat in strategies:
+            d = df_agg[df_agg['Strategy'] == strat]
+            ax.plot(d['window_id'], d[m], marker=mark, color=color_map[strat])
+            ax.fill_between(d['window_id'], d[m]-d[s], d[m]+d[s], alpha=0.2, color=color_map[strat], lw=0)
+        style_ax(ax, 'Turn', yl, t)
+    fig.legend(handles, strategies, loc='lower center', bbox_to_anchor=(0.5, 0.02), ncol=len(strategies), fontsize=7, frameon=False)
+    fig.tight_layout(rect=[0, 0.15, 1, 1]); fig.savefig(f'{output_prefix}_latency_ttft.pdf', bbox_inches='tight'); plt.close()
+
+    # 3. TPOT Figure (Shaded Bands)
+    fig, ax_tp = plt.subplots(1, 1, figsize=(3.5, 2.0))
+    for strat in strategies:
+        d = df_agg[df_agg['Strategy'] == strat]
+        ax_tp.plot(d['window_id'], d['Total Time per output token ms mean'], marker='s', color=color_map[strat])
+        ax_tp.fill_between(d['window_id'],
+                           d['Total Time per output token ms mean'] - d['Total Time per output token ms std dev'],
+                           d['Total Time per output token ms mean'] + d['Total Time per output token ms std dev'],
+                           alpha=0.2, color=color_map[strat], lw=0)
+    style_ax(ax_tp, 'Turn', 'Time (ms)', 'TPOT')
+    fig.legend(handles, strategies, loc='lower center', bbox_to_anchor=(0.5, 0.02), ncol=min(2, len(strategies)), frameon=False)
+    fig.tight_layout(rect=[0, 0.15, 1, 1]); fig.savefig(f'{output_prefix}_tpot.pdf'); plt.close()
+
+
+    # --- PRINT PER-WINDOW SUMMARIES ---
+    print(f"\n{'#'*70}\nPER-WINDOW AGGREGATED METRICS\n{'#'*70}")
+    
+    for strategy in strategies:
+        print(f"\nStrategy: {strategy}")
+        print(f" {'Window':<8} | {'TTFT (ms)':<15} | {'Latency (s)':<15} | {'RPS':<15} | {'TPS':<15}")
+        print("-" * 75)
+        
+        strat_df = df_agg[df_agg['Strategy'] == strategy]
+        
+        for _, row in strat_df.iterrows():
+            w_id = int(row['window_id'])
+            ttft_str = f"{row.get('Total Time to first token ms mean', 0):.2f} ± {row.get('Total Time to first token ms std dev', 0):.2f}"
+            lat_str  = f"{row.get('Total Request latency mean', 0):.2f} ± {row.get('Total Request latency std dev', 0):.2f}"
+            rps_str  = f"{row.get('Total Requests per second mean', 0):.2f} ± {row.get('Total Requests per second std dev', 0):.2f}"
+            tps_str  = f"{row.get('Total Tokens per second mean', 0):.2f} ± {row.get('Total Tokens per second std dev', 0):.2f}"
+            print(f" {w_id:<8} | {ttft_str:<15} | {lat_str:<15} | {rps_str:<15} | {tps_str:<15}")
+
+    # --- PRINT GLOBAL SUMMARIES ---
+    print(f"\n{'#'*70}\nGLOBAL AGGREGATED METRICS\n"
+          f"  Per-run: weighted mean (latencies) / time-consistent (throughput)\n"
+          f"  Across runs: mean ± sample std (ddof=1) — reproducibility estimate\n{'#'*70}")
+
+    for strategy in strategies:
+        data = df_raw[df_raw['Strategy'] == strategy]
+        run_records = []
+        for _, run_data in data.groupby('Run'):
+            rec = {}
+            # Latency: weighted by Successful Requests
+            rec['TTFT'], _    = compute_weighted_stats(run_data, 'Total Time to first token ms mean',   weight_col='Successful Requests', ddof=1)
+            rec['Latency'], _ = compute_weighted_stats(run_data, 'Total Request latency mean',          weight_col='Successful Requests', ddof=1)
+            rec['ITL'], _     = compute_weighted_stats(run_data, 'Total Inter token latency ms mean',   weight_col='Successful Requests', ddof=1)
+            rec['TPOT'], _    = compute_weighted_stats(run_data, 'Total Time per output token ms mean', weight_col='Successful Requests', ddof=1)
+
+            # Throughput: numerator = Successful Requests, denominator = time from Total Requests
+            v_rps = run_data[(run_data['Total Requests per second mean'] > 0) & run_data['Total Requests'].notna()]
+            if not v_rps.empty:
+                t_rps = (v_rps['Total Requests'] / v_rps['Total Requests per second mean']).sum()
+                rec['RPS'] = v_rps['Successful Requests'].sum() / t_rps
+            else:
+                rec['RPS'] = np.nan
+
+            v_tps = run_data[(run_data['Total Tokens per second mean'] > 0) & (run_data['Total Requests per second mean'] > 0)]
+            if not v_tps.empty:
+                t_tps = v_tps['Total Requests'] / v_tps['Total Requests per second mean']
+                rec['TPS'] = (v_tps['Total Tokens per second mean'] * t_tps).sum() / t_tps.sum()
+            else:
+                rec['TPS'] = np.nan
+
+            rec['Total_Reqs']      = run_data['Total Requests'].sum()
+            rec['Successful_Reqs'] = run_data['Successful Requests'].sum()
+            rec['Errored_Reqs']    = run_data['Errored Requests'].sum() if 'Errored Requests' in run_data else 0
+            rec['Incomplete_Reqs'] = run_data['Incomplete Requests'].sum() if 'Incomplete Requests' in run_data else 0
+            run_records.append(rec)
+
+        rdf = pd.DataFrame(run_records)
+        def _get_stats(c):
+            return rdf[c].mean(), (rdf[c].std(ddof=1) if len(rdf) > 1 else 0.0)
+
+        m_ttft,  s_ttft  = _get_stats('TTFT')
+        m_lat,   s_lat   = _get_stats('Latency')
+        m_itl,   s_itl   = _get_stats('ITL')
+        m_tpot,  s_tpot  = _get_stats('TPOT')
+        m_rps,   s_rps   = _get_stats('RPS')
+        m_tps,   s_tps   = _get_stats('TPS')
+
+        print(f"\nStrategy: {strategy}")
+        print(f"  [Global] TTFT (ms):              {m_ttft:.2f} ± {s_ttft:.2f}")
+        print(f"  [Global] Latency (s):            {m_lat:.2f} ± {s_lat:.2f}")
+        print(f"  [Global] Inter-token time (ms):  {m_itl:.2f} ± {s_itl:.2f}")
+        print(f"  [Global] Time per output token:  {m_tpot:.2f} ± {s_tpot:.2f} ms")
+        print(f"  [Global] Requests per second:    {m_rps:.2f} ± {s_rps:.2f}")
+        print(f"  [Global] Tokens per second:      {m_tps:.2f} ± {s_tps:.2f}")
+        print(f"  [Avg per Run] Total Requests:    {int(rdf['Total_Reqs'].mean())}")
+        print(f"  [Avg per Run] Successful:        {int(rdf['Successful_Reqs'].mean())}")
+        print(f"  [Avg per Run] Errored:           {int(rdf['Errored_Reqs'].mean())}")
+        print(f"  [Avg per Run] Incomplete:        {int(rdf['Incomplete_Reqs'].mean())}")
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("root_dir", help="Directory containing strategy subfolders")
+    parser.add_argument("--output", default="comparison", help="Output filename prefix")
+    args = parser.parse_args()
+    apply_publication_style()
+    analyze_directory(args.root_dir, args.output)

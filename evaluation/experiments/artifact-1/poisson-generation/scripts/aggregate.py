@@ -2,6 +2,7 @@
 import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.gridspec as gridspec
+from matplotlib.ticker import FuncFormatter
 import seaborn as sns
 import numpy as np
 import os
@@ -43,7 +44,6 @@ def apply_publication_style():
         'xtick.direction': 'in',
         'ytick.direction': 'in',
         'legend.frameon': False, 
-        'font.family': 'sans-serif',
     })
 
 class Metrics:
@@ -208,23 +208,41 @@ def plot_single_metric(df, x_col, y_col, y_std_col, hue_col, hue_order, palette,
     print(f"Saved {output_name}")
     plt.close()
 
+def short_num(val, _pos=None):
+    """Format axis ticks as 1k / 1M / 1G."""
+    for div, suffix in ((1e9, 'G'), (1e6, 'M'), (1e3, 'k')):
+        if abs(val) >= div:
+            return f'{val / div:g}{suffix}'
+    return f'{val:g}'
+
 def plot_bar_metric(df, x_col, y_col, hue_col, hue_order, palette,
-                    title, ylabel, output_name, xticks, xtick_labels):
-    fig, ax = plt.subplots(figsize=(3.5, 2.6))
+                    title, ylabel, output_name, xticks, xtick_labels,
+                    figsize=(3.5, 2.6), legend_right=False, short_yticks=False):
+    fig, ax = plt.subplots(figsize=figsize)
     sns.barplot(
         x=x_col, y=y_col, hue=hue_col,
         data=df, ax=ax,
         palette=palette, hue_order=hue_order,
-        errorbar=None, width=0.9
+        errorbar=None, width=0.9, saturation=1.0
     )
     setup_plot_style(ax, title, ylabel, range(len(xticks)), xtick_labels)
     ax.get_legend().remove()
-    leg = fig.legend(hue_order,
-                     loc='lower center', bbox_to_anchor=(0.5, 0.0),
-                     ncol=len(hue_order), frameon=False,
-                     fontsize=6, columnspacing=0.8,
-                     handletextpad=0.4, handlelength=1.0)
-    fig.tight_layout(pad=0.3, rect=(0, 0.10, 1, 1))
+    if short_yticks:
+        ax.yaxis.set_major_formatter(FuncFormatter(short_num))
+    if legend_right:
+        leg = fig.legend(hue_order,
+                         loc='center left', bbox_to_anchor=(0.855, 0.5),
+                         ncol=1, frameon=False,
+                         fontsize=6, labelspacing=0.5,
+                         handletextpad=0.4, handlelength=1.0)
+        fig.tight_layout(pad=0.3, rect=(0, 0, 0.85, 1))
+    else:
+        leg = fig.legend(hue_order,
+                         loc='lower center', bbox_to_anchor=(0.5, 0.0),
+                         ncol=len(hue_order), frameon=False,
+                         fontsize=6, columnspacing=0.8,
+                         handletextpad=0.4, handlelength=1.0)
+        fig.tight_layout(pad=0.3, rect=(0, 0.10, 1, 1))
     fig.savefig(output_name, format='pdf', bbox_inches='tight',
                 bbox_extra_artists=(leg,), dpi=300)
     print(f"Saved {output_name}")
@@ -265,7 +283,7 @@ def plot_latency_analysis(df_raw, hue_order, full_palette, title_suffix, output_
     sns.boxplot(
         data=df_raw, x='queue_time_ms', y='Strategy', hue='Strategy', 
         legend=False, ax=ax_box_q, palette=full_palette, order=hue_order,
-        fliersize=1, linewidth=0.5, width=0.6, showfliers=False 
+        fliersize=1, linewidth=0.5, width=0.6, showfliers=False, saturation=1.0
     )
     ax_box_q.set_title('Queue Time Distribution')
     ax_box_q.set_xlabel('')
@@ -277,7 +295,7 @@ def plot_latency_analysis(df_raw, hue_order, full_palette, title_suffix, output_
     sns.boxplot(
         data=df_raw, x='inference_time_ms', y='Strategy', hue='Strategy', 
         legend=False, ax=ax_box_i, palette=full_palette, order=hue_order,
-        fliersize=1, linewidth=0.5, width=0.6, showfliers=False
+        fliersize=1, linewidth=0.5, width=0.6, showfliers=False, saturation=1.0
     )
     ax_box_i.set_title('Inference Time Distribution')
     ax_box_i.set_xlabel('Time (ms)')
@@ -328,27 +346,20 @@ def print_summary(df, label):
         print(summary_str)
 
 
-def compute_weighted_stats(df, val_col, weight_col='Successful Requests', ddof=0):
-    """Calculate weighted mean and standard deviation for a given metric."""
-    valid_df = df.dropna(subset=[val_col, weight_col])
-    if valid_df.empty or valid_df[weight_col].sum() == 0:
+def compute_weighted_stats(df, val_col, weight_col='Successful Requests', ddof=1):
+    valid = df.dropna(subset=[val_col, weight_col])
+    if valid.empty or valid[weight_col].sum() == 0:
         return np.nan, np.nan
-        
-    weights = valid_df[weight_col]
-    vals = valid_df[val_col]
-    
-    w_mean = np.average(vals, weights=weights)
-
+    weights, vals = valid[weight_col], valid[val_col]
+    mean = np.average(vals, weights=weights)
     if ddof == 0:
-        w_var = np.average((vals - w_mean) ** 2, weights=weights)
+        var = np.average((vals - mean) ** 2, weights=weights)
     else:
-        # Reliability-weights correction: V1=sum(w), V2=sum(w^2)
-        V1 = weights.sum()
-        V2 = (weights ** 2).sum()
-        w_var = (V1 / (V1 ** 2 - V2)) * np.sum(weights * (vals - w_mean) ** 2)
-
-    w_std = np.sqrt(w_var)
-    return w_mean, w_std
+        v1, v2 = weights.sum(), (weights ** 2).sum()
+        denom = v1**2 - v2
+        if denom <= 0: return mean, np.nan
+        var = (v1 / denom) * np.sum(weights * (vals - mean) ** 2)
+    return mean, np.sqrt(var)
 
 
 def print_global_averages(df_all_runs):
@@ -431,7 +442,7 @@ def weighted_agg_group(group):
     ]
     for col in latency_metrics:
         if col in group.columns:
-            w_mean, w_std = compute_weighted_stats(group, col, weight_col='Successful Requests', ddof=0)
+            w_mean, w_std = compute_weighted_stats(group, col, weight_col='Successful Requests', ddof=1)
             res[col] = w_mean
             res[col + '_std'] = w_std
 
@@ -545,7 +556,17 @@ def process_root_directory(root_dir, output_prefix="comparison"):
 
         plot_bar_metric(df_combined, 'window_id', 'Total Tokens per second mean', 'Strategy', hue_order, full_palette,
                         'Throughput (Tokens)', 'Tok/s', f'{output_prefix}_tokens_per_second.pdf', xticks, xtick_labels)
-        
+
+        # Double column variant (7.0in wide, shorter)
+        plot_bar_metric(df_combined, 'window_id', 'Total Tokens per second mean', 'Strategy', hue_order, full_palette,
+                        'Throughput (Tokens)', 'Tok/s', f'{output_prefix}_tokens_per_second_2col.pdf', xticks, xtick_labels,
+                        figsize=(7.0, 2.0))
+
+        # Double column variant with legend stacked on the right
+        plot_bar_metric(df_combined, 'window_id', 'Total Tokens per second mean', 'Strategy', hue_order, full_palette,
+                        'Throughput (Tokens)', 'Tok/s', f'{output_prefix}_tokens_per_second_2col_legend_right.pdf',
+                        xticks, xtick_labels, figsize=(7.0, 1.5), legend_right=True, short_yticks=True)
+
         plot_single_metric(df_combined, 'window_id', 'Total Time to first token ms mean', 'Total Time to first token ms std dev',
                            'Strategy', hue_order, full_palette, 'TTFT', 'Time (ms)', f'{output_prefix}_ttft.pdf', xticks, xtick_labels)
 

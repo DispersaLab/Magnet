@@ -1,0 +1,10 @@
+# Private key material written by scripts/provision_ec2.sh. The repo root .gitignore does
+# not cover it, so without this a `git add -A` would commit an SSH private key.
+*.pem
+
+# The root .gitignore has a blanket `*.json` rule, which would also hide the experiment's
+# own input configuration — needed to redeploy, so it must be versioned.
+!config/user_config.json
+
+__pycache__/
+.DS_Store

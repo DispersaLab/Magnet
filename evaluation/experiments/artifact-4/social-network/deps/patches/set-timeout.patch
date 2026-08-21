@@ -1,0 +1,39 @@
+diff --git a/socialNetwork/media-frontend/lua-scripts/get-media.lua b/socialNetwork/media-frontend/lua-scripts/get-media.lua
+index 930751c..724044a 100644
+--- a/socialNetwork/media-frontend/lua-scripts/get-media.lua
++++ b/socialNetwork/media-frontend/lua-scripts/get-media.lua
+@@ -36,7 +36,7 @@ function _M.GetMedia()
+
+
+   local conn = mongo()
+-  conn:set_timeout(1000)
++  conn:set_timeout(120000)
+   local ok, err = conn:connect("media-mongodb" .. k8s_suffix, 27017)
+   if not ok then
+     ngx.log(ngx.ERR, "mongodb connect failed: "..err)
+diff --git a/socialNetwork/media-frontend/lua-scripts/upload-media.lua b/socialNetwork/media-frontend/lua-scripts/upload-media.lua
+index 377768c..98e9d00 100644
+--- a/socialNetwork/media-frontend/lua-scripts/upload-media.lua
++++ b/socialNetwork/media-frontend/lua-scripts/upload-media.lua
+@@ -28,7 +28,7 @@ function _M.UploadMedia()
+     ngx.exit(500)
+   end
+
+-  form:set_timeout(1000)
++  form:set_timeout(120000)
+   local media_id = tonumber(string.sub(ngx.var.request_id, 0, 15), 16)
+   media_id = string.format("%.f", media_id)
+   local media_file = ""
+@@ -59,10 +59,11 @@ function _M.UploadMedia()
+   end
+
+   local conn = mongo()
+-  conn:set_timeout(1000)
++  conn:set_timeout(120000)
+   local ok, err = conn:connect("media-mongodb" .. k8s_suffix, 27017)
+   if not ok then
+     ngx.log(ngx.ERR, "mongodb connect failed: "..err)
++    ngx.exit(ngx.HTTP_SERVICE_UNAVAILABLE)
+   end
+   local db = conn:new_db_handle("media")
+   local col = db:get_col("media")

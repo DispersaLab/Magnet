@@ -17,6 +17,18 @@ Compares different routing strategies on a multi-turn conversational workload (S
 
 End-to-end evaluation of Magnet across workloads, routing policies, and configuration sensitivity analyses (Section V).
 
+### Artifact 3 (profiling) — [Runtime Overhead Study](artifact-3-profiling/README.md)
+
+Profiles magnet's own memory and CPU overhead (DHAT heap profiling, Valgrind Massif, hotpath/wasmtime CPU profiling) on the same workloads as Artifact 3 (Section V): [Mooncake Tool&Agent](artifact-3-profiling/comparison-mooncake/README.md), [ChatAlpaca](artifact-3-profiling/comparison-chatalpaca/README.md).
+
+### Artifact 4A — [Social Network Cache-Affinity](artifact-4/social-network/README.md)
+
+Cache-affinity routing on a DeathStarBench social-network microservice workload (Section VI).
+
+### Artifact 4B — [FaaSKeeper Write Path](artifact-4/faaskeeper/README.md)
+
+Push-only vs. push & pull scheduling on FaaSKeeper's writer and distributor, deployed as AWS Lambda functions behind Magnet (Section VI).
+
 ## Reproducing Experiments
 
 ### Custom Setups
@@ -26,6 +38,8 @@ Each experiment directory contains a `README.md` with software and hardware requ
 ### CSCS Clariden.Alps
 
 Each experiment directory contains a `SLURM.md` with the exact workflow used to run that experiment on CSCS Clariden.Alps. Start from the `README.md` of the experiment you want to reproduce, then follow the corresponding `SLURM.md`.
+
+> **Note:** the job scripts and [`launch.sh`](launch.sh) submit with the account used for the paper runs (`-A a-g200`). Replace it with your own allocation.
 
 #### Configure Podman Storage
 

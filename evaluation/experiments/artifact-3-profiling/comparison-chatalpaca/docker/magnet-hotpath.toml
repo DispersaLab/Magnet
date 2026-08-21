@@ -1,0 +1,17 @@
+image = "${SCRATCH}/ce-images/magnet-hotpath.sqsh"
+
+mounts = [
+    "/capstor",
+    "/iopsstor"
+]
+
+workdir = "${SCRATCH}/Magnet"
+
+[annotations]
+com.hooks.aws_ofi_nccl.enabled = "true"
+com.hooks.aws_ofi_nccl.variant = "cuda12"
+
+[env]
+LOG_LEVEL = "info"
+PATH="/usr/local/cargo/bin:${PATH}"
+RUST_LOG="DEBUG"

@@ -1,0 +1,270 @@
+version: "3.9"
+
+# All C++ microservices are built from the locally cloned source.
+# Run deps/setup.sh first to clone DeathStarBench into ./DeathStarBench/.
+#
+# MongoDB and Redis ports are exposed so the locally-running Magnet
+# scheduler and post-storage backends can connect to them directly.
+
+x-social-build: &social-build
+  build:
+    context: ./DeathStarBench/socialNetwork
+    dockerfile: Dockerfile
+
+services:
+
+  # ── Social graph ─────────────────────────────────────────────────────────────
+  social-graph-service:
+    <<: *social-build
+    hostname: social-graph-service
+    depends_on:
+      jaeger-agent:
+        condition: service_started
+      social-graph-mongodb:
+        condition: service_started
+    restart: always
+    entrypoint: SocialGraphService
+    volumes:
+      - ./DeathStarBench/socialNetwork/config:/social-network-microservices/config
+
+  social-graph-mongodb:
+    image: mongo:4.4.6
+    hostname: social-graph-mongodb
+    restart: always
+
+  social-graph-redis:
+    image: redis
+    hostname: social-graph-redis
+    restart: always
+
+  # ── Home timeline ─────────────────────────────────────────────────────────────
+  home-timeline-service:
+    <<: *social-build
+    hostname: home-timeline-service
+    depends_on:
+      jaeger-agent:
+        condition: service_started
+    restart: always
+    entrypoint: HomeTimelineService
+    volumes:
+      - ./DeathStarBench/socialNetwork/config:/social-network-microservices/config
+
+  home-timeline-redis:
+    image: redis
+    hostname: home-timeline-redis
+    restart: always
+    ports:
+      - "6381:6379"
+
+  # ── Compose post ─────────────────────────────────────────────────────────────
+  compose-post-service:
+    <<: *social-build
+    hostname: compose-post-service
+    depends_on:
+      jaeger-agent:
+        condition: service_started
+    restart: always
+    entrypoint: ComposePostService
+    volumes:
+      - ./DeathStarBench/socialNetwork/config:/social-network-microservices/config
+
+  # ── Post storage ─────────────────────────────────────────────────────────────
+  post-storage-service:
+    <<: *social-build
+    hostname: post-storage-service
+    depends_on:
+      jaeger-agent:
+        condition: service_started
+      post-storage-mongodb:
+        condition: service_started
+    restart: always
+    entrypoint: PostStorageService
+    volumes:
+      - ./DeathStarBench/socialNetwork/config:/social-network-microservices/config
+
+  post-storage-memcached:
+    image: memcached
+    hostname: post-storage-memcached
+    restart: always
+
+  post-storage-mongodb:
+    image: mongo:4.4.6
+    hostname: post-storage-mongodb
+    restart: always
+    ports:
+      - "27019:27017"
+
+  # ── User timeline ─────────────────────────────────────────────────────────────
+  user-timeline-service:
+    <<: *social-build
+    hostname: user-timeline-service
+    depends_on:
+      jaeger-agent:
+        condition: service_started
+      user-timeline-mongodb:
+        condition: service_started
+    restart: always
+    entrypoint: UserTimelineService
+    volumes:
+      - ./DeathStarBench/socialNetwork/config:/social-network-microservices/config
+
+  user-timeline-redis:
+    image: redis
+    hostname: user-timeline-redis
+    restart: always
+    ports:
+      - "6383:6379"
+
+  user-timeline-mongodb:
+    image: mongo:4.4.6
+    hostname: user-timeline-mongodb
+    restart: always
+    ports:
+      - "27020:27017"
+
+  # ── URL shortener ─────────────────────────────────────────────────────────────
+  url-shorten-service:
+    <<: *social-build
+    hostname: url-shorten-service
+    depends_on:
+      jaeger-agent:
+        condition: service_started
+      url-shorten-mongodb:
+        condition: service_started
+    restart: always
+    entrypoint: UrlShortenService
+    volumes:
+      - ./DeathStarBench/socialNetwork/config:/social-network-microservices/config
+
+  url-shorten-memcached:
+    image: memcached
+    hostname: url-shorten-memcached
+    restart: always
+
+  url-shorten-mongodb:
+    image: mongo:4.4.6
+    hostname: url-shorten-mongodb
+    restart: always
+
+  # ── User service ──────────────────────────────────────────────────────────────
+  user-service:
+    <<: *social-build
+    hostname: user-service
+    depends_on:
+      jaeger-agent:
+        condition: service_started
+      user-mongodb:
+        condition: service_started
+    restart: always
+    entrypoint: UserService
+    volumes:
+      - ./DeathStarBench/socialNetwork/config:/social-network-microservices/config
+
+  user-memcached:
+    image: memcached
+    hostname: user-memcached
+    restart: always
+
+  user-mongodb:
+    image: mongo:4.4.6
+    hostname: user-mongodb
+    restart: always
+
+  # ── Media service ─────────────────────────────────────────────────────────────
+  media-service:
+    <<: *social-build
+    hostname: media-service
+    depends_on:
+      jaeger-agent:
+        condition: service_started
+      media-mongodb:
+        condition: service_started
+    restart: always
+    entrypoint: MediaService
+    volumes:
+      - ./DeathStarBench/socialNetwork/config:/social-network-microservices/config
+
+  media-memcached:
+    image: memcached
+    hostname: media-memcached
+    restart: always
+
+  media-mongodb:
+    image: mongo:4.4.6
+    hostname: media-mongodb
+    restart: always
+
+  # ── Stateless services ────────────────────────────────────────────────────────
+  text-service:
+    <<: *social-build
+    hostname: text-service
+    depends_on:
+      jaeger-agent:
+        condition: service_started
+    restart: always
+    entrypoint: TextService
+    volumes:
+      - ./DeathStarBench/socialNetwork/config:/social-network-microservices/config
+
+  unique-id-service:
+    <<: *social-build
+    hostname: unique-id-service
+    depends_on:
+      jaeger-agent:
+        condition: service_started
+    restart: always
+    entrypoint: UniqueIdService
+    volumes:
+      - ./DeathStarBench/socialNetwork/config:/social-network-microservices/config
+
+  user-mention-service:
+    <<: *social-build
+    hostname: user-mention-service
+    depends_on:
+      jaeger-agent:
+        condition: service_started
+    restart: always
+    entrypoint: UserMentionService
+    volumes:
+      - ./DeathStarBench/socialNetwork/config:/social-network-microservices/config
+
+  # ── Frontend / nginx ──────────────────────────────────────────────────────────
+  nginx-thrift:
+    image: yg397/openresty-thrift:xenial
+    hostname: nginx-thrift
+    ports:
+      - "8082:8080"
+    depends_on:
+      jaeger-agent:
+        condition: service_started
+    restart: always
+    volumes:
+      - ./DeathStarBench/socialNetwork/nginx-web-server/lua-scripts:/usr/local/openresty/nginx/lua-scripts
+      - ./DeathStarBench/socialNetwork/nginx-web-server/pages:/usr/local/openresty/nginx/pages
+      - ./DeathStarBench/socialNetwork/nginx-web-server/conf/nginx.conf:/usr/local/openresty/nginx/conf/nginx.conf
+      - ./DeathStarBench/socialNetwork/nginx-web-server/jaeger-config.json:/usr/local/openresty/nginx/jaeger-config.json
+      - ./DeathStarBench/socialNetwork/gen-lua:/gen-lua
+      - ./DeathStarBench/socialNetwork/docker/openresty-thrift/lua-thrift:/usr/local/openresty/lualib/thrift
+
+  media-frontend:
+    image: yg397/media-frontend:xenial
+    hostname: media-frontend
+    ports:
+      - "8081:8080"
+    depends_on:
+      jaeger-agent:
+        condition: service_started
+    restart: always
+    volumes:
+      - ./DeathStarBench/socialNetwork/media-frontend/lua-scripts:/usr/local/openresty/nginx/lua-scripts
+      - ./DeathStarBench/socialNetwork/media-frontend/conf/nginx.conf:/usr/local/openresty/nginx/conf/nginx.conf
+
+  # ── Tracing ───────────────────────────────────────────────────────────────────
+  jaeger-agent:
+    image: jaegertracing/all-in-one:latest
+    hostname: jaeger-agent
+    ports:
+      - "16686:16686"
+    restart: always
+    environment:
+      - COLLECTOR_ZIPKIN_HTTP_PORT=9411

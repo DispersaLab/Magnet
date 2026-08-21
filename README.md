@@ -14,7 +14,7 @@
 
 # Magnet
 
-Magnet is a scheduling framework for serverless workloads, written in Rust. It provides a **hybrid push-and-pull scheduling model** and a **pluggable routing abstraction** that can be specialised for different workloads and deployment scenarios.
+Magnet is a serverless scheduling framework written in Rust. It provides a **hybrid push-and-pull scheduling model** in which function instances pull work on demand. Moreover, it provides a **pluggable routing abstraction** that can be specialised for different workloads and deployment scenarios.
 
 ## Repository Structure
 
@@ -39,3 +39,20 @@ See [`magnet/README.md`](magnet/README.md) for the complete reference: CLI flags
 ## Paper Reproduction
 
 See [`evaluation/README.md`](evaluation/README.md) for instructions to reproduce the experiments from the paper.
+
+## Citation
+
+<!-- TODO: fill in once the paper is published. -->
+
+```bibtex
+@inproceedings{magnet,
+  title     = {},
+  author    = {},
+  booktitle = {},
+  year      = {}
+}
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).

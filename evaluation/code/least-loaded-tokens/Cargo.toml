@@ -1,0 +1,22 @@
+[package]
+name = "least-loaded-tokens"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+
+[dependencies]
+wit-bindgen = "0.57.1"
+serde_json = "1.0"
+tokenizers = { version = "0.23.1", default-features = false, features = ["fancy-regex"] }
+minijinja   = { version = "2", default-features = false, features = ["serde"] }
+
+# On wasm32: add unstable_wasm feature so the tokenizer works inside the WASM runtime
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+tokenizers = { version = "0.23.1", default-features = false, features = ["unstable_wasm"] }
+
+[profile.release]
+opt-level = "z"
+lto = true

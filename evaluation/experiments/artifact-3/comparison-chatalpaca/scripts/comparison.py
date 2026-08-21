@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 import pandas as pd
 import matplotlib.pyplot as plt
-import matplotlib.gridspec as gridspec
 from matplotlib.lines import Line2D
+from matplotlib.ticker import MaxNLocator
 import numpy as np
 import os
 import glob
@@ -91,6 +91,164 @@ def load_all_results(root_dir):
     df_gpu = pd.concat(gpu_dfs, ignore_index=True) if gpu_dfs else pd.DataFrame()
     
     return df_summary, df_gpu
+
+# --- HOTPATH REPORT ---
+
+def _parse_duration_ms(s):
+    """Parse hotpath duration strings ('1.23 ms', '920 µs', '2.31 s') to milliseconds."""
+    s = s.strip()
+    for suffix, factor in [(' ms', 1.0), (' µs', 1e-3), (' μs', 1e-3),
+                            (' ns', 1e-6), (' s', 1e3)]:
+        if s.endswith(suffix):
+            return float(s[:-len(suffix)]) * factor
+    raise ValueError(f"Unknown duration format: {s!r}")
+
+def _parse_rss_gb(s):
+    """Parse RSS strings ('49.3 GB', '12.3 MB') to GB."""
+    if isinstance(s, (int, float)):
+        return s / 1e9
+    s = str(s).strip()
+    for suffix, factor in [(' GB', 1.0), (' MB', 1/1024), (' KB', 1/1024**2), (' B', 1/1e9)]:
+        if s.endswith(suffix):
+            return float(s[:-len(suffix)]) * factor
+    return float(s) / 1e9
+
+_HOTPATH_FUNCS = {
+    'magnet::affinity::wasm::WasmAffinityStrategy::score_instances': 'score_instances',
+    'magnet::affinity::wasm::WasmAffinityStrategy::on_backend_event': 'on_backend_event',
+    'magnet::routing::state::AppState::select_backend': 'select_backend',
+}
+_STARTUP_FUNC = 'magnet::affinity::wasm::WasmAffinityStrategy::new'
+
+def load_hotpath_reports(root_dir):
+    """Load hotpath_report.json from each run directory.
+
+    Returns a DataFrame with columns:
+      Strategy, Run, rss_gb,
+      score_instances_avg_ms, score_instances_calls,
+      on_backend_event_avg_ms, on_backend_event_calls.
+    """
+    import json
+    records = []
+    for strategy in os.listdir(root_dir):
+        strat_path = os.path.join(root_dir, strategy)
+        if not os.path.isdir(strat_path):
+            continue
+        for run_job in os.listdir(strat_path):
+            run_path = os.path.join(strat_path, run_job)
+            hp_file = os.path.join(run_path, 'hotpath_report.json')
+            if not os.path.isfile(hp_file):
+                continue
+            try:
+                with open(hp_file) as f:
+                    report = json.load(f)
+                row = {'Strategy': strategy, 'Run': run_job}
+                row['rss_gb'] = _parse_rss_gb(
+                    report.get('threads', {}).get('rss_bytes', float('nan'))
+                )
+                for entry in report.get('functions_timing', {}).get('data', []):
+                    key = _HOTPATH_FUNCS.get(entry['name'])
+                    if key:
+                        row[f'{key}_avg_ms'] = _parse_duration_ms(entry['avg'])
+                        row[f'{key}_calls']  = entry.get('calls', 0)
+                    if entry['name'] == _STARTUP_FUNC:
+                        row['startup_s'] = _parse_duration_ms(entry['avg']) / 1e3
+                records.append(row)
+            except Exception as e:
+                print(f"Warning: could not load {hp_file}: {e}")
+    return pd.DataFrame(records) if records else pd.DataFrame()
+
+
+def compute_hotpath_agg(hp_df):
+    """Weighted-average latency across runs (sum(avg*calls)/sum(calls)), mean RSS."""
+    rows = []
+    for strat, grp in hp_df.groupby('Strategy'):
+        row = {'Strategy': strat}
+        for func in ('score_instances', 'on_backend_event', 'select_backend'):
+            ac, cc = f'{func}_avg_ms', f'{func}_calls'
+            if ac in grp and cc in grp:
+                w = grp[cc].sum()
+                row[f'{func}_wavg_ms'] = (grp[ac] * grp[cc]).sum() / w if w > 0 else float('nan')
+                row[f'{func}_std_ms']  = grp[ac].std(ddof=1) if len(grp) > 1 else 0.0
+        rss = pd.to_numeric(grp['rss_gb'], errors='coerce').dropna()
+        row['rss_gb_mean'] = rss.mean() if len(rss) else float('nan')
+        row['rss_gb_std']  = rss.std(ddof=1) if len(rss) > 1 else 0.0
+        startup = pd.to_numeric(grp.get('startup_s', pd.Series(dtype=float)), errors='coerce').dropna()
+        row['startup_s_mean'] = startup.mean() if len(startup) else float('nan')
+        row['startup_s_std']  = startup.std(ddof=1) if len(startup) > 1 else 0.0
+        # Contention = select_backend − score_instances (semaphore wait + overhead)
+        if 'select_backend_avg_ms' in grp and 'score_instances_avg_ms' in grp:
+            contention = grp['select_backend_avg_ms'] - grp['score_instances_avg_ms']
+            row['contention_mean_ms'] = contention.mean()
+            row['contention_std_ms']  = contention.std(ddof=1) if len(contention) > 1 else 0.0
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def plot_hotpath_summary(hp_agg, color_map, output_prefix):
+    """1×3 figure: RSS | startup time | WASM function latencies."""
+    strategies = sorted(hp_agg['Strategy'].unique())
+    x = np.arange(len(strategies))
+    w = 0.6
+
+    fig, (ax_rss, ax_start, ax_lat) = plt.subplots(1, 3, figsize=(7.0, 2.5))
+
+    def _set_xlabels(ax):
+        ax.set_xticks(x)
+        ax.set_xticklabels(strategies, rotation=45, ha='right', fontsize=5)
+
+    # ── Left: RSS ─────────────────────────────────────────────────────────────
+    for i, strat in enumerate(strategies):
+        r = hp_agg[hp_agg['Strategy'] == strat].iloc[0]
+        if not np.isnan(r['rss_gb_mean']):
+            ax_rss.bar(i, r['rss_gb_mean'], w,
+                       color=color_map.get(strat, COLORBLIND_COLORS[i]),
+                       yerr=r['rss_gb_std'], capsize=3, error_kw={'lw': 0.8})
+    _set_xlabels(ax_rss)
+    ax_rss.set_ylabel('RSS (GB)')
+    ax_rss.set_title('Memory (RSS)')
+    ax_rss.grid(True, axis='y', ls='--', lw=0.5, alpha=0.7)
+
+    # ── Centre: startup time ──────────────────────────────────────────────────
+    for i, strat in enumerate(strategies):
+        r = hp_agg[hp_agg['Strategy'] == strat].iloc[0]
+        val = r.get('startup_s_mean', float('nan'))
+        std = r.get('startup_s_std', 0.0)
+        if not np.isnan(val):
+            ax_start.bar(i, val, w,
+                         color=color_map.get(strat, COLORBLIND_COLORS[i]),
+                         yerr=std, capsize=3, error_kw={'lw': 0.8})
+    _set_xlabels(ax_start)
+    ax_start.set_ylabel('Time (s)')
+    ax_start.set_title('Startup time')
+    ax_start.grid(True, axis='y', ls='--', lw=0.5, alpha=0.7)
+
+    # ── Right: WASM latencies (grouped bars per function) ────────────────────
+    funcs = [('score_instances', 'score_instances'),
+             ('on_backend_event', 'on_backend_event')]
+    bar_w = w / len(funcs)
+    for j, (fkey, flabel) in enumerate(funcs):
+        offset = (j - len(funcs) / 2 + 0.5) * bar_w
+        for i, strat in enumerate(strategies):
+            r = hp_agg[hp_agg['Strategy'] == strat].iloc[0]
+            avg = r.get(f'{fkey}_wavg_ms', float('nan'))
+            std = r.get(f'{fkey}_std_ms', 0.0)
+            if not np.isnan(avg):
+                ax_lat.bar(i + offset, avg, bar_w,
+                           color=COLORBLIND_COLORS[j],
+                           yerr=std, capsize=2, error_kw={'lw': 0.8},
+                           label=flabel if i == 0 else '')
+    _set_xlabels(ax_lat)
+    ax_lat.set_ylabel('Avg latency (ms)')
+    ax_lat.set_title('WASM function latency')
+    ax_lat.grid(True, axis='y', ls='--', lw=0.5, alpha=0.7)
+    ax_lat.legend(loc='upper right', frameon=False, fontsize=5)
+
+    fig.tight_layout()
+    fig.savefig(f'{output_prefix}_hotpath.pdf', bbox_inches='tight')
+    plt.close()
+    print("  -> Hotpath plot saved.")
+
 
 # --- LOAD BALANCE RATIO ---
 
@@ -261,6 +419,15 @@ def analyze_directory(root_dir, output_prefix):
     # Color mapping for strategies (used in summary plots)
     color_map = {s: COLORBLIND_COLORS[i % len(COLORBLIND_COLORS)] for i, s in enumerate(strategies)}
 
+    # Load and plot hotpath reports
+    print("Loading hotpath reports...")
+    hp_df = load_hotpath_reports(root_dir)
+    if not hp_df.empty:
+        hp_agg = compute_hotpath_agg(hp_df)
+        plot_hotpath_summary(hp_agg, color_map, output_prefix)
+    else:
+        print("  -> No hotpath_report.json files found, skipping.")
+
     # Load LBR data
     print("Loading per-server metrics for LBR...")
     lbr_data = load_metrics_for_lbr(root_dir)
@@ -310,29 +477,35 @@ def analyze_directory(root_dir, output_prefix):
     plt.close()
 
     # ---------------------------------------------------------
-    # 2. Combined Latency/TTFT/TPOT + LBR
+    # 2. Combined LIR + Latency/TTFT/TPOT (1x4, seconds)
     # ---------------------------------------------------------
-    fig = plt.figure(figsize=(3.5, 0.85))
-    gs = gridspec.GridSpec(1, 4, hspace=0.25, wspace=0.65)
-    ax_l  = fig.add_subplot(gs[0, 0])
-    ax_tt = fig.add_subplot(gs[0, 1])
-    ax_tp = fig.add_subplot(gs[0, 2])
-    ax_lb = fig.add_subplot(gs[0, 3])
+    def place_row(fig, left_in, gaps_in, right_in, bottom, top):
+        W, _ = fig.get_size_inches()
+        n = len(gaps_in) + 1
+        w = (W - left_in - right_in - sum(gaps_in)) / n
+        xs = [left_in]
+        for g in gaps_in:
+            xs.append(xs[-1] + w + g)
+        return [fig.add_axes([x / W, bottom, w / W, top - bottom]) for x in xs]
 
+    fig = plt.figure(figsize=(3.5, 0.95))
+    ax_lb, ax_l, ax_tt, ax_tp = place_row(fig, 0.16, [0.24, 0.18, 0.24], 0.02, 0.06, 0.80)
+
+    # ms -> s, shared Time (s) label on the Latency panel
     plot_cfg_latency = [
-        (ax_l,  'latency_mean_ms', 'Time (ms)', 'Latency'),
-        (ax_tt, 'ttft_mean_ms',    '',          'TTFT'),
-        (ax_tp, 'tpot_mean_ms',    '',          'TPOT'),
+        (ax_l,  'latency_mean_ms', 1e-3, 'Time (s)', 'Latency'),
+        (ax_tt, 'ttft_mean_ms',    1e-3, '',         'TTFT'),
+        (ax_tp, 'tpot_mean_ms',    1e-3, '',         'TPOT'),
     ]
 
-    for ax, m, yl, t in plot_cfg_latency:
+    for ax, m, scale, yl, t in plot_cfg_latency:
         for i, strat in enumerate(strategies):
             row = summary_agg[summary_agg['Strategy'] == strat].iloc[0]
-            ax.bar(i, row[f'{m}_mean'], width=0.6, color=color_map[strat],
-                   yerr=row[f'{m}_std'], capsize=1.5, error_kw={'lw': 0.8})
+            ax.bar(i, row[f'{m}_mean'] * scale, width=0.6, color=color_map[strat],
+                   yerr=row[f'{m}_std'] * scale, capsize=1.5, error_kw={'lw': 0.8})
         style_ax(ax, x_positions, strategies, yl, t)
 
-    # LIR panel — total tokens (most informative for LLM workloads)
+    # LIR panel first: dimensionless, no y label shared with the time panels
     if not lbr_df.empty:
         lbr_strategies = sorted(lbr_df['Strategy'].unique())
         lbr_col = 'LBR_total' if 'LBR_total' in lbr_df.columns else 'LBR_requests'
@@ -350,12 +523,14 @@ def analyze_directory(root_dir, output_prefix):
     else:
         ax_lb.axis('off')
 
-    # Place the legend below the figure
+    for ax in (ax_lb, ax_l, ax_tt, ax_tp):
+        ax.yaxis.set_major_locator(MaxNLocator(nbins=4, steps=[1, 2, 5, 10]))
+
+    # Two-row legend below the figure, same top-edge gap as the ablation figure
     handles = [Line2D([0], [0], color=color_map[s], lw=1.5) for s in strategies]
-    fig.legend(handles, strategies, loc='lower center', bbox_to_anchor=(0.5, -0.32),
+    fig.legend(handles, strategies, loc='lower center', bbox_to_anchor=(0.5, -0.45),
                ncol=(len(strategies) + 1) // 2, frameon=False)
 
-    fig.tight_layout(pad=0.2)
     fig.savefig(f'{output_prefix}_latency_ttft_tpot.pdf', bbox_inches='tight')
     plt.close()
 
@@ -403,7 +578,8 @@ def analyze_directory(root_dir, output_prefix):
                        color=COLORBLIND_COLORS[j % len(COLORBLIND_COLORS)])
                 
             style_ax(ax, gpu_x_positions, gpu_strategies, yl, t)
-            
+            ax.set_xticklabels(gpu_strategies, rotation=45, ha='right', fontsize=5)
+
         # Place the legend below the figure
         handles, labels = axes[0].get_legend_handles_labels()
         fig.legend(handles, labels, loc='lower center', bbox_to_anchor=(0.5, -0.15),
