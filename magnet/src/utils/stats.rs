@@ -85,3 +85,95 @@ pub struct StatsSnapshot {
     pub stream_total_ns: u64,
     pub stream_count: u64,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn new_starts_at_zero() {
+        let s = Stats::new().snapshot();
+        assert_eq!(s.requests_ok, 0);
+        assert_eq!(s.requests_failed, 0);
+        assert_eq!(s.cache_hits, 0);
+        assert_eq!(s.cache_misses, 0);
+        assert_eq!(s.active_instances, 0);
+        assert_eq!(s.ttfb_total_ns, 0);
+        assert_eq!(s.ttfb_count, 0);
+        assert_eq!(s.stream_total_ns, 0);
+        assert_eq!(s.stream_count, 0);
+    }
+
+    #[test]
+    fn counters_accumulate_independently() {
+        let s = Stats::new();
+        s.inc_request_ok();
+        s.inc_request_ok();
+        s.inc_request_failed();
+        s.inc_cache_hit();
+        s.inc_cache_miss();
+        s.inc_cache_miss();
+
+        let snap = s.snapshot();
+        assert_eq!(snap.requests_ok, 2);
+        assert_eq!(snap.requests_failed, 1);
+        assert_eq!(snap.cache_hits, 1);
+        assert_eq!(snap.cache_misses, 2);
+    }
+
+    #[test]
+    fn set_active_instances_overwrites() {
+        let s = Stats::new();
+        s.set_active_instances(4);
+        assert_eq!(s.snapshot().active_instances, 4);
+        s.set_active_instances(1);
+        assert_eq!(s.snapshot().active_instances, 1);
+    }
+
+    #[test]
+    fn latency_helpers_track_total_and_count() {
+        let s = Stats::new();
+        s.add_ttfb(100);
+        s.add_ttfb(400);
+        s.add_stream_latency(1_000);
+
+        let snap = s.snapshot();
+        assert_eq!(snap.ttfb_total_ns, 500);
+        assert_eq!(snap.ttfb_count, 2);
+        assert_eq!(snap.stream_total_ns, 1_000);
+        assert_eq!(snap.stream_count, 1);
+    }
+
+    #[test]
+    fn snapshot_does_not_reset() {
+        let s = Stats::new();
+        s.inc_request_ok();
+        assert_eq!(s.snapshot().requests_ok, 1);
+        assert_eq!(s.snapshot().requests_ok, 1);
+    }
+
+    #[test]
+    fn counters_are_shared_across_threads() {
+        let s = Arc::new(Stats::new());
+        let handles: Vec<_> = (0..4)
+            .map(|_| {
+                let s = Arc::clone(&s);
+                std::thread::spawn(move || {
+                    for _ in 0..250 {
+                        s.inc_request_ok();
+                        s.add_ttfb(2);
+                    }
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap();
+        }
+
+        let snap = s.snapshot();
+        assert_eq!(snap.requests_ok, 1_000);
+        assert_eq!(snap.ttfb_count, 1_000);
+        assert_eq!(snap.ttfb_total_ns, 2_000);
+    }
+}
