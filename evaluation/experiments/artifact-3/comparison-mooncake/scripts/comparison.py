@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 import pandas as pd
 import matplotlib.pyplot as plt
-import matplotlib.gridspec as gridspec
-import seaborn as sns
+from matplotlib.lines import Line2D
+from matplotlib.ticker import MaxNLocator
 import numpy as np
 import os
 import glob
@@ -15,16 +15,21 @@ COLORBLIND_COLORS = [
 ]
 
 def apply_publication_style():
-    """Configure matplotlib for academic papers (double column)"""
+    """Configure matplotlib for academic papers (double column, single-column figures)"""
     plt.rcParams.update({
         'figure.figsize': (3.5, 2.9),
         'figure.dpi': 300,
         'font.size': 6,
         'axes.labelsize': 6,
         'axes.titlesize': 6,
+        'axes.titlepad': 3,
+        'axes.labelpad': 2,
         'xtick.labelsize': 5,
         'ytick.labelsize': 5,
-        'legend.fontsize': 5,
+        'xtick.major.pad': 2,
+        'ytick.major.pad': 2,
+        'legend.fontsize': 7,
+        'legend.title_fontsize': 6,
         'lines.linewidth': 0.8,
         'lines.markersize': 2.5,
         'axes.linewidth': 0.5,
@@ -325,9 +330,14 @@ def analyze_directory(root_dir, output_prefix="comparison"):
     xtick_labels = [str(int(x)) for x in xticks_vals]
     color_map = {s: COLORBLIND_COLORS[i % len(COLORBLIND_COLORS)] for i, s in enumerate(strategies)}
 
+    print("Loading per-server metrics for LIR...")
+    lbr_data = load_metrics_for_lbr(root_dir)
+    lbr_df = compute_lbr(lbr_data) if not lbr_data.empty else pd.DataFrame()
+
     def style_ax(ax, xl, yl, t):
         ax.set_title(t); ax.set_xlabel(xl); ax.set_ylabel(yl)
-        ax.set_xticks(xticks_vals); ax.set_xticklabels(xtick_labels, rotation=45, ha='right')
+        ax.set_xticks(np.arange(len(xticks_vals)))
+        ax.set_xticklabels(xtick_labels, rotation=45, ha='right')
         ax.grid(True, ls='--', lw=0.5, alpha=0.7)
 
     # 1. Throughput Combined (Manual Bar Plot for Reliable Error Bars)
@@ -343,59 +353,80 @@ def analyze_directory(root_dir, output_prefix="comparison"):
         for i, strat in enumerate(strategies):
             d = df_agg[df_agg['Strategy'] == strat]
             x_pos = [np.where(xticks_vals == val)[0][0] + (i - n_strats/2 + 0.5) * w for val in d['window_id']]
-            ax.bar(x_pos, d[m], width=w, color=color_map[strat], yerr=d[s].fillna(0), capsize=1.5, error_kw={'lw':0.8})
+            ax.bar(x_pos, d[m], width=w, color=color_map[strat], yerr=d[s].fillna(0), capsize=2, error_kw={'lw':0.8})
         style_ax(ax, 'Turn', yl, t)
 
-    handles = [plt.Line2D([0], [0], color=color_map[s], lw=1.5) for s in strategies]
-    fig.legend(handles, strategies, loc='lower center', bbox_to_anchor=(0.5, 0.02), ncol=min(2, len(strategies)), frameon=False)
+    handles = [Line2D([0], [0], color=color_map[s], lw=1.5) for s in strategies]
+    fig.legend(handles, strategies, loc='lower center', bbox_to_anchor=(0.5, 0.02),
+               ncol=(len(strategies) + 1) // 2, frameon=False)
     fig.tight_layout(rect=[0, 0.15, 1, 1])
-    fig.savefig(f'{output_prefix}_throughput_combined.pdf'); plt.close()
+    fig.savefig(f'{output_prefix}_throughput_combined.pdf', bbox_inches='tight'); plt.close()
 
-    # 2. Latency + TTFT (Bar Plots)
-    fig, (ax_l, ax_tt) = plt.subplots(1, 2, figsize=(3.5, 1.6))
+    # 2. Combined LIR + Latency/TTFT/TPOT, matching the Chatalpaca layout.
+    def place_row(fig, left_in, gaps_in, right_in, bottom, top):
+        W, _ = fig.get_size_inches()
+        n = len(gaps_in) + 1
+        w = (W - left_in - right_in - sum(gaps_in)) / n
+        xs = [left_in]
+        for g in gaps_in:
+            xs.append(xs[-1] + w + g)
+        return [fig.add_axes([x / W, bottom, w / W, top - bottom]) for x in xs]
+
+    figure_width = 3.5
+    if lbr_df.empty:
+        # Remove the LIR panel and its gap, preserving each subplot's width.
+        panel_width = (figure_width - 0.16 - 0.02 - sum([0.24, 0.18, 0.24])) / 4
+        figure_width -= panel_width + 0.24
+    fig = plt.figure(figsize=(figure_width, 0.95))
+    if not lbr_df.empty:
+        ax_lb, ax_l, ax_tt, ax_tp = place_row(fig, 0.16, [0.24, 0.18, 0.24], 0.02, 0.06, 0.80)
+    else:
+        ax_l, ax_tt, ax_tp = place_row(fig, 0.16, [0.18, 0.24], 0.02, 0.06, 0.80)
+
+    # Mooncake latency is already in seconds; TTFT and TPOT are in ms.
     plot_cfg = [
-        (ax_l,  'Total Request latency mean',        'Total Request latency std dev',        'Time (s)',  'Latency'),
-        (ax_tt, 'Total Time to first token ms mean', 'Total Time to first token ms std dev', 'Time (ms)', 'TTFT'),
+        (ax_l,  'Total Request latency mean',          'Total Request latency std dev',          1.0,  'Time (s)', 'Latency'),
+        (ax_tt, 'Total Time to first token ms mean',   'Total Time to first token ms std dev',   1e-3, '',         'TTFT'),
+        (ax_tp, 'Total Time per output token ms mean', 'Total Time per output token ms std dev', 1e-3, '',         'TPOT'),
     ]
     strat_x = np.arange(len(strategies))
-    for ax, m, s, yl, t in plot_cfg:
+    for ax, m, s, scale, yl, t in plot_cfg:
         for i, strat in enumerate(strategies):
             d = df_agg[df_agg['Strategy'] == strat]
-            val = d[m].mean()
-            err = d[s].fillna(0).mean()
+            val = d[m].mean() * scale
+            err = d[s].fillna(0).mean() * scale
             ax.bar(i, val, 0.6, color=color_map[strat], yerr=err, capsize=1.5, error_kw={'lw': 0.8})
         ax.set_title(t)
         ax.set_ylabel(yl)
         ax.set_xticks(strat_x)
         ax.set_xticklabels([])
         ax.grid(True, ls='--', lw=0.5, alpha=0.7)
-    fig.legend(handles, strategies, loc='lower center', bbox_to_anchor=(0.5, 0.02),
-               ncol=len(strategies), fontsize=7, frameon=False)
-    fig.tight_layout(rect=[0, 0.15, 1, 1])
-    fig.savefig(f'{output_prefix}_latency_ttft.pdf', bbox_inches='tight'); plt.close()
 
-    # 3. TPOT (separate plot)
-    fig, ax_tp = plt.subplots(1, 1, figsize=(3.5, 1.6))
-    for i, strat in enumerate(strategies):
-        d = df_agg[df_agg['Strategy'] == strat]
-        val = d['Total Time per output token ms mean'].mean()
-        err = d['Total Time per output token ms std dev'].fillna(0).mean()
-        ax_tp.bar(i, val, 0.6, color=color_map[strat], yerr=err, capsize=1.5, error_kw={'lw': 0.8})
-    ax_tp.set_title('TPOT')
-    ax_tp.set_ylabel('Time (ms)')
-    ax_tp.set_xticks(strat_x)
-    ax_tp.set_xticklabels([])
-    ax_tp.grid(True, ls='--', lw=0.5, alpha=0.7)
-    fig.legend(handles, strategies, loc='lower center', bbox_to_anchor=(0.5, 0.02),
-               ncol=len(strategies), fontsize=7, frameon=False)
-    fig.tight_layout(rect=[0, 0.15, 1, 1])
-    fig.savefig(f'{output_prefix}_tpot.pdf', bbox_inches='tight'); plt.close()
+    if not lbr_df.empty:
+        lbr_strategies = sorted(lbr_df['Strategy'].unique())
+        for i, strat in enumerate(lbr_strategies):
+            vals = lbr_df[lbr_df['Strategy'] == strat]['LBR_total'].dropna().values
+            if len(vals) == 0:
+                continue
+            err = vals.std(ddof=1) if len(vals) > 1 else 0.0
+            ax_lb.bar(i, vals.mean(), 0.6, color=color_map[strat],
+                      yerr=err, capsize=1.5, error_kw={'lw': 0.8})
+        ax_lb.axhline(1.0, color='black', lw=0.8, ls='--', alpha=0.6)
+        ax_lb.set_title('LIR')
+        ax_lb.set_xticks(np.arange(len(lbr_strategies)))
+        ax_lb.set_xticklabels([])
+        ax_lb.grid(True, axis='y', ls='--', lw=0.5, alpha=0.7)
+
+    for ax in fig.axes:
+        ax.yaxis.set_major_locator(MaxNLocator(nbins=4, steps=[1, 2, 5, 10]))
+
+    fig.legend(handles, strategies, loc='lower center', bbox_to_anchor=(0.5, -0.45),
+               ncol=(len(strategies) + 1) // 2, frameon=False)
+    fig.savefig(f'{output_prefix}_latency_ttft_tpot.pdf', bbox_inches='tight'); plt.close()
 
     # 4. Load Imbalance Ratio (LIR) from per-server Usagi metrics (metrics_N/)
-    print("Loading per-server metrics for LIR...")
-    lbr_data = load_metrics_for_lbr(root_dir)
-    if not lbr_data.empty:
-        plot_load_ratio(compute_lbr(lbr_data), color_map, f'{output_prefix}_load_ratio.pdf')
+    if not lbr_df.empty:
+        plot_load_ratio(lbr_df, color_map, f'{output_prefix}_load_ratio.pdf')
         print("  -> LIR per-run + summary plots saved.")
     else:
         print("  -> Skipping LIR plots (no metrics_N/ files found).")
