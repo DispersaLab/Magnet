@@ -2,7 +2,8 @@ FROM rust:trixie
 
 RUN apt-get update && apt-get install -y git valgrind && rm -rf /var/lib/apt/lists/*
 
-RUN rustup toolchain install nightly --target wasm32-wasip2
+ARG MAGNET_RUST_TOOLCHAIN=nightly-2026-08-01
+RUN rustup toolchain install "${MAGNET_RUST_TOOLCHAIN}" --target wasm32-wasip2
 
 WORKDIR /workspace
 
@@ -12,14 +13,14 @@ COPY evaluation/code/least-loaded-tokens/ ./evaluation/code/least-loaded-tokens/
 
 # Build magnet-bin with debug symbols for readable DHAT backtraces (no hotpath to reduce noise)
 WORKDIR /workspace/magnet
-RUN cargo +nightly install --path . --bin magnet-bin --no-default-features --features dhat-heap --profile release-dhat
+RUN cargo +"${MAGNET_RUST_TOOLCHAIN}" install --locked --path . --bin magnet-bin --no-default-features --features dhat-heap --profile release-dhat
 
 # Build WASM plugins at release (no profiling flags needed here)
 WORKDIR /workspace/evaluation/code/llm-kvcache-affinity
-RUN cargo +nightly build --release --target wasm32-wasip2
+RUN cargo +"${MAGNET_RUST_TOOLCHAIN}" build --locked --release --target wasm32-wasip2
 
 WORKDIR /workspace/evaluation/code/least-loaded-tokens
-RUN cargo +nightly build --release --target wasm32-wasip2
+RUN cargo +"${MAGNET_RUST_TOOLCHAIN}" build --locked --release --target wasm32-wasip2
 
 RUN mkdir -p /opt/magnet && \
     cp /workspace/evaluation/code/llm-kvcache-affinity/target/wasm32-wasip2/release/llm_kvcache_affinity.wasm /opt/magnet/ && \

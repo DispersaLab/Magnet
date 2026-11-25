@@ -40,6 +40,8 @@ See [`magnet/README.md`](magnet/README.md) for the complete reference: CLI flags
 
 See [`evaluation/README.md`](evaluation/README.md) for instructions to reproduce the experiments from the paper.
 
+> **Note:** For paper reproduction, use the frozen branch `<paper-release-branch>` and Rust `nightly-2026-08-01`.
+
 ## Citation
 
 <!-- TODO: fill in once the paper is published. -->
