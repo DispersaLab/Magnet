@@ -162,7 +162,7 @@ build_all_images() {
     local msg="\nThis will submit a single job to build \Zball 12 images\Zn required across all experiments:\n\n"
     msg+="  usagi-ngc  ·  magnet  ·  magnet-hotpath  ·  magnet-wasm  ·  magnet-memory  ·  magnet-dhat\n"
     msg+="  guidellm  ·  guidellm-0.3.1  ·  kv-cache-router  ·  load-generator  ·  vllm-router  ·  vllm-router-proxy\n\n"
-    msg+="The job runs on the \Zbdebug\Zn partition and takes up to 60 minutes.\n\nProceed?"
+    msg+="The job runs on the \Zbnormal\Zn partition and takes up to 60 minutes.\n\nProceed?"
 
     dialog --backtitle "$BACKTITLE" \
            --title "Build All Images" \
@@ -179,7 +179,7 @@ build_all_images() {
            5 50
 
     local job_id
-    job_id=$(cd "$SCRIPT_DIR" && sbatch --parsable -A "$SBATCH_ACCOUNT" -p debug scripts/build_images.sh)
+    job_id=$(cd "$SCRIPT_DIR" && sbatch --parsable -A "$SBATCH_ACCOUNT" -p normal scripts/build_images.sh)
 
     local result_msg="\nBuild job submitted to SLURM.\n\n"
     result_msg+="  \Zb\Z2✔\Zn  Job ID: $job_id\n\n"
