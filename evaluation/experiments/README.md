@@ -72,6 +72,8 @@ lfs setstripe -E 4M -c 1 -E 64M -c 4 -E -1 -c -1 -S 4M $SCRATCH/ce-images
 
 Container images built with Podman should be imported into this directory before the job allocation ends (see each `SLURM.md` for the exact `enroot import` command).
 
+> **Note:** This only applies for Lustre filesystems. Is not required on VAST.
+
 #### Prepare and Run Automatically the Experiments
 
 [`launch.sh`](launch.sh) provides a TUI (requires `dialog`) to prepare and submit any subset of experiments to SLURM in one shot:
