@@ -2,6 +2,7 @@ image = "${SCRATCH}/ce-images/magnet-hotpath.sqsh"
 
 mounts = [
     "/capstor",
+    "/ritom",
     "/iopsstor"
 ]
 

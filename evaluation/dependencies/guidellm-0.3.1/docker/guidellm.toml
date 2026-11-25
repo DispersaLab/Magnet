@@ -2,6 +2,7 @@ image = "${SCRATCH}/ce-images/guidellm-v0.3.1.sqsh"
 
 mounts = [
     "/capstor",
+    "/ritom",
     "/iopsstor"
 ] 
 

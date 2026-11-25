@@ -2,6 +2,7 @@ image = "${SCRATCH}/ce-images/load-generator.sqsh"
 
 mounts = [
     "/capstor",
+    "/ritom",
     "/iopsstor"
 ] 
 

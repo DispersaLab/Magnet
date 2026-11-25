@@ -1,6 +1,8 @@
 #!/bin/bash
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+. "$SCRIPT_DIR/slurm_account.env" || exit 1
+: "${SBATCH_ACCOUNT:?Set SBATCH_ACCOUNT in slurm_account.env}"
 BACKTITLE="Magnet Artifact Launcher"
 
 if ! command -v dialog &>/dev/null; then
@@ -177,7 +179,7 @@ build_all_images() {
            5 50
 
     local job_id
-    job_id=$(cd "$SCRIPT_DIR" && sbatch --parsable -A a-g200 -p debug scripts/build_images.sh)
+    job_id=$(cd "$SCRIPT_DIR" && sbatch --parsable -A "$SBATCH_ACCOUNT" -p debug scripts/build_images.sh)
 
     local result_msg="\nBuild job submitted to SLURM.\n\n"
     result_msg+="  \Zb\Z2✔\Zn  Job ID: $job_id\n\n"
@@ -207,7 +209,7 @@ run_experiment() {
            7 72
 
     if [ "$type" = "sbatch" ]; then
-        (cd "$dir" && sbatch --parsable -A a-g200 -p normal script/run_job_magnet.sh)
+        (cd "$dir" && sbatch --parsable -A "$SBATCH_ACCOUNT" -p normal script/run_job_magnet.sh)
     else
         (cd "$dir" && bash scripts/launch_experiments.sh)
     fi

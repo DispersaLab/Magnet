@@ -2,6 +2,7 @@ image = "${SCRATCH}/ce-images/vllm-router.sqsh"
 
 mounts = [
     "/capstor",
+    "/ritom",
     "/iopsstor"
 ] 
 

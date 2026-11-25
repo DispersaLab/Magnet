@@ -82,6 +82,8 @@ Container images built with Podman should be imported into this directory before
 ./launch.sh
 ```
 
+> **Note:** To use a Slurm account other than the default, change `SBATCH_ACCOUNT` in [`slurm_account.env`](slurm_account.env).
+
 **Prerequisites before launching:**
 
 - Required container images **MUST** be generated for each experiment (see `SLURM.md`  of each experiment). The [`launch.sh`](launch.sh) script provides an option to build automatically all the required images.
