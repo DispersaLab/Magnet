@@ -3,7 +3,7 @@ FROM rust:trixie
 RUN apt-get update && apt-get install -y git
 
 # Pin the toolchain used to build Magnet and its WASM plugins.
-ARG MAGNET_RUST_TOOLCHAIN=nightly-2026-08-01
+ARG MAGNET_RUST_TOOLCHAIN=nightly-2026-07-25
 RUN rustup toolchain install "${MAGNET_RUST_TOOLCHAIN}" --target wasm32-wasip2
 
 WORKDIR /workspace
