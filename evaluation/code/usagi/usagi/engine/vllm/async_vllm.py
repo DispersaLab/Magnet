@@ -141,6 +141,42 @@ class AsyncVLLMEngine(Strategy):
         except Exception as e:
             logger.error(f"Failed to write metric to disk: {e}")
 
+    def _empty_response(self, request: ChatCompletionRequest | CompletionRequest, prompt: str) -> Response:
+        inputs = self.engine.input_processor.input_preprocessor.preprocess(prompt)
+        prompt_tokens = len(inputs["prompt_token_ids"])
+        fields = {
+            "id": f"cmpl-{random_uuid()}",
+            "model": settings.MODEL_NAME,
+            "created": int(time.time()),
+            "usage": Usage(prompt_tokens=prompt_tokens, completion_tokens=0, total_tokens=prompt_tokens),
+        }
+        if isinstance(request, ChatCompletionRequest):
+            response = ChatCompletionResponse(
+                **fields,
+                object="chat.completion.chunk" if request.stream else "chat.completion",
+                choices=[ChatCompletionResponseChoice(
+                    index=i,
+                    delta=Delta(role="assistant", content="") if request.stream else None,
+                    message=None if request.stream else Message(role="assistant", content=""),
+                    finish_reason="length",
+                ) for i in range(request.n)],
+            )
+        else:
+            response = CompletionResponse(
+                **fields,
+                object="text_completion.chunk" if request.stream else "text_completion",
+                choices=[CompletionResponseChoice(index=i, text="", finish_reason="length")
+                         for i in range(request.n)],
+            )
+        if not request.stream:
+            return JSONResponse(status_code=200, content=response.model_dump())
+
+        async def stream_result() -> AsyncGenerator[bytes, None]:
+            yield f"data: {response.model_dump_json()}\n\n".encode("utf-8")
+            yield b"data: [DONE]\n\n"
+
+        return StreamingResponse(stream_result(), media_type="text/event-stream")
+
     async def generate(self, request: ChatCompletionRequest, raw_request: Request) -> Response:
         """
         Generate a chat completion response based on the given request.
@@ -160,6 +196,9 @@ class AsyncVLLMEngine(Strategy):
                 tokenize=False,
                 add_generation_prompt=True,
             )
+
+            if request.max_tokens == 0:
+                return self._empty_response(request, prompt)
 
             # Create sampling parameters
             sampling_params = SamplingParams(
@@ -335,6 +374,9 @@ class AsyncVLLMEngine(Strategy):
         arrival_time_wall = time.time()
 
         try:
+            if request.max_tokens == 0:
+                return self._empty_response(request, request.prompt)
+
             sampling_params = SamplingParams(
                 n=request.n,
                 max_tokens=request.max_tokens,
