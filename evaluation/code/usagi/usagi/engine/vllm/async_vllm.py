@@ -25,7 +25,8 @@ from usagi.api.models.openai import (
     ChatCompletionResponse, 
     ChatCompletionRequest, 
     CompletionResponse, 
-    Usage
+    Usage,
+    PromptTokenUsageInfo
 )
 
 # Configure logging
@@ -211,7 +212,10 @@ class AsyncVLLMEngine(Strategy):
                     usage = Usage(
                         prompt_tokens=prompt_tokens,
                         completion_tokens=completion_tokens,
-                        total_tokens=prompt_tokens + completion_tokens
+                        total_tokens=prompt_tokens + completion_tokens,
+                        prompt_tokens_details=PromptTokenUsageInfo(
+                            cached_tokens=result.num_cached_tokens
+                        ),
                     )
 
                     response = ChatCompletionResponse(
@@ -295,7 +299,10 @@ class AsyncVLLMEngine(Strategy):
             usage = Usage(
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
-                total_tokens=prompt_tokens + completion_tokens
+                total_tokens=prompt_tokens + completion_tokens,
+                prompt_tokens_details=PromptTokenUsageInfo(
+                    cached_tokens=getattr(final_result, "num_cached_tokens", None)
+                ),
             )
 
             response = ChatCompletionResponse(
@@ -368,7 +375,10 @@ class AsyncVLLMEngine(Strategy):
                     usage = Usage(
                         prompt_tokens=prompt_tokens,
                         completion_tokens=completion_tokens,
-                        total_tokens=prompt_tokens + completion_tokens
+                        total_tokens=prompt_tokens + completion_tokens,
+                        prompt_tokens_details=PromptTokenUsageInfo(
+                            cached_tokens=result.num_cached_tokens
+                        ),
                     )
                     
                     response = CompletionResponse(
@@ -449,7 +459,10 @@ class AsyncVLLMEngine(Strategy):
             usage = Usage(
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
-                total_tokens=prompt_tokens + completion_tokens
+                total_tokens=prompt_tokens + completion_tokens,
+                prompt_tokens_details=PromptTokenUsageInfo(
+                    cached_tokens=getattr(final_result, "num_cached_tokens", None)
+                ),
             )
             
             response = CompletionResponse(
