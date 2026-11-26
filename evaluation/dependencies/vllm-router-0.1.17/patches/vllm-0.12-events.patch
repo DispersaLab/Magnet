@@ -1,0 +1,418 @@
+diff --git a/src/kv_index/decode.rs b/src/kv_index/decode.rs
+index 8a0f053..0de5031 100644
+--- a/src/kv_index/decode.rs
++++ b/src/kv_index/decode.rs
+@@ -61,7 +61,44 @@ pub fn decode_batch(payload: &[u8]) -> Result<KVEventBatch, String> {
+     })
+ }
+ 
++fn normalize_legacy_event(values: Vec<Value>) -> Result<Value, String> {
++    let fields: &[&str] = match values.first().and_then(Value::as_str) {
++        Some("BlockStored") => &[
++            "type",
++            "block_hashes",
++            "parent_block_hash",
++            "token_ids",
++            "block_size",
++            "lora_id",
++            "medium",
++        ],
++        Some("BlockRemoved") => &["type", "block_hashes", "medium"],
++        Some("AllBlocksCleared") => &["type"],
++        _ => return Err("unsupported legacy KV event type".into()),
++    };
++    if values.len() != fields.len() {
++        return Err("invalid legacy KV event length".into());
++    }
++    let stored = fields.len() == 7;
++    if stored && !values[5].is_nil() {
++        return Err("legacy LoRA KV events are unsupported".into());
++    }
++    let mut pairs: Vec<_> = fields
++        .iter()
++        .zip(values)
++        .map(|(field, value)| (Value::from(*field), value))
++        .collect();
++    if stored {
++        pairs.push((Value::from("lora_name"), Value::Nil));
++    }
++    Ok(Value::Map(pairs))
++}
++
+ fn decode_event(event: Value) -> Result<KVEvent, String> {
++    let event = match event {
++        Value::Array(values) => normalize_legacy_event(values)?,
++        event => event,
++    };
+     let pairs = event.as_map().ok_or("KV event must be a tagged map")?;
+     let mut keys = HashSet::new();
+     for (key, _) in pairs {
+@@ -187,6 +224,93 @@ mod tests {
+     use crate::kv_index::validate_device_batch;
+     use crate::kv_index::wire::{BlockStored, ExternalBlockHash};
+ 
++    fn legacy_events() -> Vec<Value> {
++        let fixtures: serde_json::Value =
++            serde_json::from_str(include_str!("fixtures/vllm_012.json")).unwrap();
++        fixtures["fixtures"]
++            .as_array()
++            .unwrap()
++            .iter()
++            .map(|fixture| {
++                let hex = fixture["payload_hex"].as_str().unwrap();
++                let bytes: Vec<u8> = (0..hex.len())
++                    .step_by(2)
++                    .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
++                    .collect();
++                let batch = rmpv::decode::read_value(&mut Cursor::new(bytes)).unwrap();
++                batch.as_array().unwrap()[1].as_array().unwrap()[0].clone()
++            })
++            .collect()
++    }
++
++    #[test]
++    fn legacy_vllm_012_fixtures_preserve_fields() {
++        let events = legacy_events();
++        for event in &events {
++            let batch = decode_batch(&encode(vec![event.clone()], 0.into())).unwrap();
++            assert_eq!(batch.data_parallel_rank, Some(0));
++            assert_eq!(batch.events.len(), 1);
++        }
++        let KVEvent::BlockStored(stored) = decode_event(events[0].clone()).unwrap() else {
++            panic!("stored event expected");
++        };
++        assert_eq!(stored.token_ids, (1..9).collect::<Vec<u32>>());
++        assert_eq!(stored.block_size, 4);
++        assert_eq!(stored.medium.as_deref(), Some("GPU"));
++        assert!(stored.lora_name.is_none());
++        assert_eq!(
++            stored.block_hashes[1],
++            ExternalBlockHash::Bytes(vec![2; 32])
++        );
++        let KVEvent::BlockStored(next) = decode_event(events[1].clone()).unwrap() else {
++            panic!("stored event expected");
++        };
++        assert_eq!(next.parent_block_hash, Some(stored.block_hashes[1].clone()));
++        let KVEvent::BlockStored(integer) = decode_event(events[4].clone()).unwrap() else {
++            panic!("stored event expected");
++        };
++        assert_eq!(
++            integer.block_hashes,
++            vec![ExternalBlockHash::Int(11), ExternalBlockHash::Int(22)]
++        );
++    }
++
++    #[test]
++    fn legacy_vllm_012_rejects_bad_shape_types_and_lora() {
++        for event in legacy_events() {
++            let mut short = event.as_array().unwrap().clone();
++            short.pop();
++            assert!(decode_event(Value::Array(short)).is_err());
++            let mut long = event.as_array().unwrap().clone();
++            long.push(Value::Nil);
++            assert!(decode_event(Value::Array(long)).is_err());
++        }
++        let original = legacy_events()[0].as_array().unwrap().clone();
++        for (field, value) in [
++            (0, "UnknownEvent".into()),
++            (1, Value::Array(vec![(-1).into()])),
++            (2, "invalid-hash".into()),
++            (3, Value::Array(vec![(-1).into()])),
++            (4, "invalid-size".into()),
++            (5, 7.into()),
++            (6, 7.into()),
++        ] {
++            let mut fields = original.clone();
++            fields[field] = value;
++            assert!(decode_event(Value::Array(fields)).is_err(), "field {field}");
++        }
++        assert!(decode_event(Value::Array(vec![])).is_err());
++        let mut map = normalize_legacy_event(original).unwrap();
++        let Value::Map(fields) = &mut map else {
++            unreachable!()
++        };
++        fields.retain(|(key, _)| key.as_str() != Some("lora_name"));
++        assert!(
++            decode_event(map).is_err(),
++            "map validation must remain strict"
++        );
++    }
++
+     fn stored() -> Value {
+         let event = KVEvent::BlockStored(BlockStored {
+             block_hashes: vec![ExternalBlockHash::Bytes(vec![7; 32])],
+diff --git a/src/kv_index/fixtures/vllm_012.json b/src/kv_index/fixtures/vllm_012.json
+new file mode 100644
+index 0000000..d99acb4
+--- /dev/null
++++ b/src/kv_index/fixtures/vllm_012.json
+@@ -0,0 +1,31 @@
++{
++  "vllm": "0.12.0",
++  "block_size": 4,
++  "fixtures": [
++    {
++      "name": "store",
++      "seq": 0,
++      "payload_hex": "93cb3ff00000000000009197ab426c6f636b53746f72656492c4200101010101010101010101010101010101010101010101010101010101010101c4200202020202020202020202020202020202020202020202020202020202020202c098010203040506070804c0a347505500"
++    },
++    {
++      "name": "continuation",
++      "seq": 1,
++      "payload_hex": "93cb40000000000000009197ab426c6f636b53746f72656491c4200303030303030303030303030303030303030303030303030303030303030303c420020202020202020202020202020202020202020202020202020202020202020294090a0b0c04c0a347505500"
++    },
++    {
++      "name": "remove",
++      "seq": 2,
++      "payload_hex": "93cb40080000000000009193ac426c6f636b52656d6f76656491c4200202020202020202020202020202020202020202020202020202020202020202a347505500"
++    },
++    {
++      "name": "clear",
++      "seq": 3,
++      "payload_hex": "93cb40100000000000009191b0416c6c426c6f636b73436c656172656400"
++    },
++    {
++      "name": "integer_hashes",
++      "seq": 4,
++      "payload_hex": "93cb40140000000000009197ab426c6f636b53746f726564920b16c098010203040506070804c0a347505500"
++    }
++  ]
++}
+diff --git a/src/kv_index/subscriber.rs b/src/kv_index/subscriber.rs
+index 4b29f88..c2a9736 100644
+--- a/src/kv_index/subscriber.rs
++++ b/src/kv_index/subscriber.rs
+@@ -1284,6 +1284,100 @@ mod tests {
+         })
+     }
+ 
++    #[tokio::test]
++    async fn legacy_vllm_012_live_events_drive_prefix_routing_and_eviction() {
++        use crate::core::{BasicWorker, Worker, WorkerType};
++        use crate::kv_index::{CacheKey, HashMode, RoutableTarget};
++        use crate::policies::{CostParams, KvAwareOps, KvAwarePolicy};
++
++        let mut fixture = fixture(false);
++        let policy = KvAwarePolicy::new(CostParams {
++            block_size: 4,
++            ..Default::default()
++        });
++        let workers: Vec<Arc<dyn Worker>> = ["http://cold", "http://warm"]
++            .into_iter()
++            .map(|url| {
++                Arc::new(BasicWorker::new(url.into(), WorkerType::Regular)) as Arc<dyn Worker>
++            })
++            .collect();
++        for (worker, source) in workers.iter().zip(["cold", "w0"]) {
++            policy.register_target_with_cache_identity(
++                worker.url(),
++                RoutableTarget {
++                    instance_id: Arc::from(source),
++                    dp_rank: 0,
++                },
++                CacheKey {
++                    model: Arc::from("model"),
++                    hash_mode: HashMode::Sha256,
++                    block_size: 4,
++                },
++                fixture.indexer.clone(),
++            );
++        }
++        workers[1].increment_load();
++        let tokens: Vec<u32> = (1..14).collect();
++        assert_eq!(
++            policy.select_worker_with_token_ids(&workers, Some(&tokens)),
++            Some(0)
++        );
++        let fixtures: serde_json::Value =
++            serde_json::from_str(include_str!("fixtures/vllm_012.json")).unwrap();
++        for (row, (blocks, selected)) in fixtures["fixtures"].as_array().unwrap()[..4].iter().zip([
++            (2, 1),
++            (3, 1),
++            (1, 0),
++            (0, 0),
++        ]) {
++            let seq = row["seq"].as_i64().unwrap();
++            let hex = row["payload_hex"].as_str().unwrap();
++            let payload: Vec<u8> = (0..hex.len())
++                .step_by(2)
++                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
++                .collect();
++            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
++            loop {
++                assert!(
++                    tokio::time::Instant::now() < deadline,
++                    "no legacy event ingestion"
++                );
++                fixture
++                    .publisher
++                    .send_multipart([b"kv".as_slice(), &seq.to_be_bytes(), &payload], 0)
++                    .unwrap();
++                if let Ok(Some(IngestionSignal::Advance { last_seq, .. })) =
++                    tokio::time::timeout(Duration::from_millis(100), fixture.signals.recv()).await
++                {
++                    if last_seq == seq {
++                        break;
++                    }
++                }
++            }
++            let matches = hits(&fixture.indexer, &tokens);
++            let matched: u32 = matches
++                .iter()
++                .flat_map(|hit| hit.segments.iter())
++                .filter(|(start, _)| *start == 0)
++                .map(|(_, end)| *end)
++                .max()
++                .unwrap_or(0);
++            assert_eq!(matched, blocks, "{}", row["name"]);
++            let prompts = [tokens.clone()];
++            let estimates = policy.estimate_prefill_work(&[
++                (workers[0].as_ref(), &prompts, true),
++                (workers[1].as_ref(), &prompts, true),
++            ]);
++            assert_eq!(estimates[0].new_prefill_tokens, 13);
++            assert_eq!(estimates[1].new_prefill_tokens, 13 - u64::from(blocks) * 4);
++            assert_eq!(
++                policy.select_worker_with_token_ids(&workers, Some(&tokens)),
++                Some(selected)
++            );
++        }
++        fixture._handle.shutdown();
++    }
++
+     #[tokio::test]
+     async fn bound_active_frames_preserve_generation_and_external_invalidation_recovers() {
+         let ctx = Arc::new(zmq::Context::new());
+diff --git a/src/routers/http/router.rs b/src/routers/http/router.rs
+index 07b99d9..1358870 100644
+--- a/src/routers/http/router.rs
++++ b/src/routers/http/router.rs
+@@ -4637,6 +4637,7 @@ mod tests {
+ 
+     struct HttpKvFixture {
+         router: Router,
++        index: Arc<crate::kv_index::KvBlockIndexer>,
+         workers: Vec<Arc<dyn Worker>>,
+         servers: Vec<tokio::task::JoinHandle<()>>,
+         calls: Arc<Mutex<Vec<(usize, String, serde_json::Value)>>>,
+@@ -4749,6 +4750,7 @@ mod tests {
+         }
+         HttpKvFixture {
+             router,
++            index,
+             workers,
+             servers,
+             calls,
+@@ -4767,6 +4769,112 @@ mod tests {
+             .unwrap() as usize
+     }
+ 
++    #[tokio::test]
++    async fn legacy_vllm_012_http_tokenize_uses_live_prefix_matches() {
++        use crate::kv_index::{CacheKey, HashMode, RoutableTarget};
++        let ids: Vec<u32> = (1..14).collect();
++        let fixture = http_kv_fixture([vec![ids.clone()], vec![ids]], usize::MAX, false).await;
++        let policy = fixture.router.policy_registry.get_default_policy();
++        let policy = kv_aware_policy(policy.as_ref()).unwrap();
++        for (i, worker) in fixture.workers.iter().enumerate() {
++            policy.register_target_with_cache_identity(
++                worker.url(),
++                RoutableTarget {
++                    instance_id: Arc::from(format!("worker-{i}")),
++                    dp_rank: 0,
++                },
++                CacheKey {
++                    model: Arc::from("model"),
++                    hash_mode: HashMode::Sha256,
++                    block_size: 4,
++                },
++                fixture.index.clone(),
++            );
++        }
++        fixture.workers[1].increment_load();
++        let request: CompletionRequest = serde_json::from_value(serde_json::json!({
++            "prompt": "hello", "model": "model"
++        }))
++        .unwrap();
++        assert_eq!(
++            selected_http_worker(
++                fixture
++                    .router
++                    .route_typed_request(None, &request, "/v1/completions", None)
++                    .await
++            )
++            .await,
++            0
++        );
++
++        let context = Arc::new(zmq::Context::new());
++        let publisher = context.socket(zmq::PUB).unwrap();
++        let endpoint = format!("inproc://legacy-http-{}", uuid::Uuid::new_v4());
++        publisher.bind(&endpoint).unwrap();
++        let (signals, mut rx) = tokio::sync::mpsc::channel(32);
++        let subscriber = crate::kv_index::subscriber::spawn(
++            crate::kv_index::subscriber::EventSource {
++                source: Arc::from("worker-1"),
++                dp_rank: 0,
++                pub_endpoint: endpoint,
++                replay_endpoint: None,
++                topic: String::new(),
++                hwm: None,
++            },
++            fixture.index.clone(),
++            Some(signals),
++            context,
++        );
++        let events: serde_json::Value =
++            serde_json::from_str(include_str!("../../kv_index/fixtures/vllm_012.json")).unwrap();
++        for (event, expected) in events["fixtures"].as_array().unwrap()[..4]
++            .iter()
++            .zip([1, 1, 0, 0])
++        {
++            let seq = event["seq"].as_i64().unwrap();
++            let hex = event["payload_hex"].as_str().unwrap();
++            let payload: Vec<u8> = (0..hex.len())
++                .step_by(2)
++                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
++                .collect();
++            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
++            loop {
++                assert!(
++                    tokio::time::Instant::now() < deadline,
++                    "no legacy HTTP event ingestion"
++                );
++                publisher
++                    .send_multipart([b"".as_slice(), &seq.to_be_bytes(), &payload], 0)
++                    .unwrap();
++                if let Ok(Some(crate::kv_index::IngestionSignal::Advance { last_seq, .. })) =
++                    tokio::time::timeout(Duration::from_millis(100), rx.recv()).await
++                {
++                    if last_seq == seq {
++                        break;
++                    }
++                }
++            }
++            assert_eq!(
++                selected_http_worker(
++                    fixture
++                        .router
++                        .route_typed_request(None, &request, "/v1/completions", None)
++                        .await
++                )
++                .await,
++                expected,
++                "{}",
++                event["name"]
++            );
++        }
++        assert!(fixture
++            .calls
++            .lock()
++            .iter()
++            .any(|(_, path, _)| path == "/tokenize"));
++        subscriber.shutdown();
++    }
++
+     #[tokio::test]
+     async fn http_completion_ids_use_real_prefix_placement() {
+         let ids = vec![1, 2, 3, 4, 5, 6];

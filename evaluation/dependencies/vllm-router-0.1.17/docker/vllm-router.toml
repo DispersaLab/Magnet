@@ -1,0 +1,15 @@
+image = "${SCRATCH}/ce-images/vllm-router-0.1.17.sqsh"
+
+mounts = [
+    "/capstor",
+    "/ritom",
+    "/iopsstor"
+]
+
+workdir = "${SCRATCH}/Magnet"
+
+[annotations]
+
+[env]
+PATH="/usr/local/cargo/bin:${PATH}"
+RUST_LOG="DEBUG"
