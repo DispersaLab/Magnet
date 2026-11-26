@@ -75,6 +75,7 @@ usagi --engine <ENGINE> --model <MODEL_ID> [vLLM options...]
 | --- | --- | --- |
 | `POST` | `/api/v1/chat/completions` | OpenAI chat completion |
 | `POST` | `/api/v1/completions` | OpenAI text completion |
+| `POST` | `/api/v1/completions/render` | Return input token IDs  |
 | `POST` | `/api/tokenize` | Tokenize a text prompt |
 | `GET` | `/api/v1/models` | List available models |
 | `GET` | `/api/v1/health` | Health check |

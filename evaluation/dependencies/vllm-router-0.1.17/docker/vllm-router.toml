@@ -12,4 +12,4 @@ workdir = "${SCRATCH}/Magnet"
 
 [env]
 PATH="/usr/local/cargo/bin:${PATH}"
-RUST_LOG="DEBUG"
+RUST_LOG="INFO,vllm_router_rs::policies::kv_aware=debug"

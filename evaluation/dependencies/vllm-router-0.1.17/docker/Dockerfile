@@ -12,6 +12,6 @@ COPY evaluation/dependencies/vllm-router-0.1.17/patches/vllm-0.12-events.patch /
 RUN git apply --check /tmp/vllm-0.12-events.patch && \
     git apply /tmp/vllm-0.12-events.patch
 
-RUN cargo install --locked --path .
+RUN cargo install --path .
 
 ENV PATH="/usr/local/cargo/bin:${PATH}"
