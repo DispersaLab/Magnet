@@ -59,7 +59,7 @@ class AsyncVLLMEngine(Strategy):
                 self.metrics_file = os.path.join(self.metrics_dir, filename)
                 self.metrics_fh = open(self.metrics_file, "w", newline='')
                 self.metrics_writer = csv.writer(self.metrics_fh)
-                self.metrics_writer.writerow(["request_id", "timestamp", "queue_time", "processing_time", "e2e_latency", "prefill", "prompt_tokens", "completion_tokens"])
+                self.metrics_writer.writerow(["request_id", "timestamp", "queue_time", "processing_time", "e2e_latency", "prefill", "prompt_tokens", "completion_tokens", "cached_tokens"])
                 self.metrics_fh.flush()
                 logger.info(f"Metrics collection enabled. Saving to {self.metrics_file}")
 
@@ -123,7 +123,7 @@ class AsyncVLLMEngine(Strategy):
                 processing_time = end_time_ts - scheduled_ts
                 prefill = first_token_ts - scheduled_ts
 
-                row = [req_id, arrival_time_wall, queue_time, processing_time, e2e_latency, prefill, prompt_tokens, completion_tokens]
+                row = [req_id, arrival_time_wall, queue_time, processing_time, e2e_latency, prefill, prompt_tokens, completion_tokens, entry.get("cached_tokens")]
 
                 loop = asyncio.get_running_loop()
                 await loop.run_in_executor(self.metrics_executor, self._write_metric_to_disk, row)
@@ -283,6 +283,7 @@ class AsyncVLLMEngine(Strategy):
                                     "first_token_ts": result.metrics.first_token_ts,
                                     "prompt_tokens": prompt_tokens,
                                     "completion_tokens": completion_tokens,
+                                    "cached_tokens": getattr(result, "num_cached_tokens", None),
                                 })
                         else:
                             logger.info(f"No metrics available for request {request_id}")
@@ -331,6 +332,7 @@ class AsyncVLLMEngine(Strategy):
                             "first_token_ts": final_result.metrics.first_token_ts,
                             "prompt_tokens": prompt_tokens,
                             "completion_tokens": completion_tokens,
+                            "cached_tokens": getattr(final_result, "num_cached_tokens", None),
                         })
                 else:
                     logger.info(f"No metrics available for request {request_id}")
@@ -449,6 +451,7 @@ class AsyncVLLMEngine(Strategy):
                                     "first_token_ts": result.metrics.first_token_ts,
                                     "prompt_tokens": prompt_tokens,
                                     "completion_tokens": completion_tokens,
+                                    "cached_tokens": getattr(result, "num_cached_tokens", None),
                                 })
                         else:
                             logger.info(f"No metrics available for request {request_id}")
@@ -494,6 +497,7 @@ class AsyncVLLMEngine(Strategy):
                             "first_token_ts": final_result.metrics.first_token_ts,
                             "prompt_tokens": prompt_tokens,
                             "completion_tokens": completion_tokens,
+                            "cached_tokens": getattr(final_result, "num_cached_tokens", None),
                         })
                 else:
                     logger.info(f"No metrics available for request {request_id}")
