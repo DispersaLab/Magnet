@@ -129,8 +129,7 @@ run_experiment() {
 
     echo "[$EXP_ID] Waiting for router health check..."
     while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
-        if curl -sf -o /dev/null -w 'health http=%{http_code} total=%{time_total}s\n' \
-            "http://${ROUTER_IP}:${ROUTER_PORT}/health"; then
+        if curl -sf "http://${ROUTER_IP}:${ROUTER_PORT}/health" > /dev/null 2>&1; then
             READY=1
             break
         fi

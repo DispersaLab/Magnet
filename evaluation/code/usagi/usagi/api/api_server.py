@@ -1,5 +1,4 @@
 import logging
-from time import perf_counter
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from usagi.api.models.openai import ChatCompletionRequest, CompletionRequest
@@ -27,9 +26,7 @@ async def get_models() -> Response:
     Returns a list of available models.
     Use Openai api.
     """
-    started = perf_counter()
     models = list_models()
-    logger.debug("list_models took %.3f ms", (perf_counter() - started) * 1000)
     return JSONResponse(status_code=200, content=models.model_dump())
 
 @router.get("/status")

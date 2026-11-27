@@ -198,6 +198,10 @@ cargo build --release --target wasm32-wasip2 \
   --manifest-path ../evaluation/code/llm-kvcache-affinity/Cargo.toml
 ```
 
+### Known issues
+
+With native TLS roots enabled, concurrent HTTP client initialization can delay startup. For HTTP-only backends, build with `cargo build --release --no-default-features`.
+
 ## Running
 
 ```bash

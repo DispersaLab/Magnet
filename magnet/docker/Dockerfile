@@ -20,7 +20,7 @@ COPY evaluation/code/least-loaded-tokens/ ./evaluation/code/least-loaded-tokens/
 
 # Build the magnet-bin scheduler binary
 WORKDIR /workspace/magnet
-RUN cargo +"${MAGNET_RUST_TOOLCHAIN}" install --locked --path . --bin magnet-bin
+RUN cargo +"${MAGNET_RUST_TOOLCHAIN}" install --locked --no-default-features --path . --bin magnet-bin
 
 # Build the llm-kvcache-affinity WASM plugin
 WORKDIR /workspace/evaluation/code/llm-kvcache-affinity
