@@ -56,7 +56,7 @@ enroot import -x mount \
   podman://load-generator
 ```
 
-Build the vLLM Router image:
+Build the vLLM Router 0.1.12 image:
 
 ```bash
 podman build -t vllm-router \
@@ -67,6 +67,19 @@ podman build -t vllm-router \
 enroot import -x mount \
   -o $SCRATCH/ce-images/vllm-router.sqsh \
   podman://vllm-router
+```
+
+Build the vLLM Router 0.1.17 image for KV-aware routing:
+
+```bash
+podman build -t vllm-router-0.1.17 \
+  -f evaluation/dependencies/vllm-router-0.1.17/docker/Dockerfile .
+```
+
+```bash
+enroot import -x mount \
+  -o $SCRATCH/ce-images/vllm-router-0.1.17.sqsh \
+  podman://vllm-router-0.1.17
 ```
 
 Build the vLLM Router Proxy image:
@@ -97,6 +110,12 @@ For vLLM Router with cache-aware policy:
 
 ```bash
 sbatch --parsable -A a-g200 -p normal scripts/run_job_kvcache_vllm_router.sh
+```
+
+For vLLM Router 0.1.17 with KV-aware policy:
+
+```bash
+sbatch --parsable -A a-g200 -p normal scripts/run_job_kvcache_vllm_router_precise.sh
 ```
 
 For vLLM Router with consistent hash policy (+ session proxy):

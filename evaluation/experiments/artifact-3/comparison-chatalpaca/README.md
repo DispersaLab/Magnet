@@ -10,7 +10,8 @@ This artifact provides guidelines to reproduce the comparison presented in Secti
 - Magnet (see [magnet/README.md](../../../../magnet/README.md))
 - llm-kvcache-affinity plugin (see [code/llm-kvcache-affinity/README.md](../../../code/llm-kvcache-affinity/README.md))
 - Load Generator (see [code/load-generator/README.md](../../../code/load-generator/README.md))
-- vLLM Router (see [dependencies/vllm-router/README.md](../../../dependencies/vllm-router/README.md))
+- vLLM Router 0.1.12 for Round Robin, Cache Aware, and Consistent Hash (see [dependencies/vllm-router/README.md](../../../dependencies/vllm-router/README.md))
+- vLLM Router 0.1.17 for KV Aware (see [dependencies/vllm-router-0.1.17/README.md](../../../dependencies/vllm-router-0.1.17/README.md))
 - vLLM Router Proxy (see [code/vllm-router-proxy/README.md](../../../code/vllm-router-proxy/README.md))
 
 ## Hardware Requirements
@@ -194,6 +195,34 @@ vllm-router \
 
 On the **client node**, run `./scripts/run_experiment.sh` as described above.
 
+## Workflow - vLLM Router KV Aware
+
+On the **router node**, use vLLM Router 0.1.17:
+
+```bash
+vllm-router \
+  --host "0.0.0.0" \
+  --port ${ROUTER_PORT} \
+  --worker-urls \
+    "http://${SERVER_IP_1}:8000/api" \
+    "http://${SERVER_IP_2}:8000/api" \
+    "http://${SERVER_IP_3}:8000/api" \
+    "http://${SERVER_IP_4}:8000/api" \
+  --policy kv_aware \
+  --kv-event-model "openai/gpt-oss-20b" \
+  --kv-event-block-size 16 \
+  --kv-event-source "http://${SERVER_IP_1}:8000/api=tcp://${SERVER_IP_1}:5557" \
+  --kv-event-source "http://${SERVER_IP_2}:8000/api=tcp://${SERVER_IP_2}:5557" \
+  --kv-event-source "http://${SERVER_IP_3}:8000/api=tcp://${SERVER_IP_3}:5557" \
+  --kv-event-source "http://${SERVER_IP_4}:8000/api=tcp://${SERVER_IP_4}:5557" \
+  --kv-event-replay-source "http://${SERVER_IP_1}:8000/api=tcp://${SERVER_IP_1}:5558" \
+  --kv-event-replay-source "http://${SERVER_IP_2}:8000/api=tcp://${SERVER_IP_2}:5558" \
+  --kv-event-replay-source "http://${SERVER_IP_3}:8000/api=tcp://${SERVER_IP_3}:5558" \
+  --kv-event-replay-source "http://${SERVER_IP_4}:8000/api=tcp://${SERVER_IP_4}:5558" &
+```
+
+On the **client node**, run `./scripts/run_experiment.sh` as described above.
+
 ## Workflow - vLLM Router Consistent Hash
 
 This experiment requires an additional **proxy node** that provides per-conversation session stickiness. Set `PROXY_PORT=8081` on the proxy node.
@@ -248,6 +277,10 @@ results/
 │       ├── summary.csv
 │       └── requests.csv
 ├── vllm_router_cache_aware/
+│   └── job_xxxx/
+│       ├── summary.csv
+│       └── requests.csv
+├── vllm_router_precise/
 │   └── job_xxxx/
 │       ├── summary.csv
 │       └── requests.csv
