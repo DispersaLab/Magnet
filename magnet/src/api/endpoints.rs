@@ -34,6 +34,11 @@ pub async fn handle_request(
         .and_then(|f| f.id)
         .unwrap_or_else(|| Uuid::new_v4().to_string());
 
+    info!(
+        "Request {}: received body ({} bytes)",
+        id, body.len()
+    );
+
     let headers: Vec<(String, String)> = req
         .headers()
         .iter()
