@@ -26,6 +26,7 @@ def run_benchmark(window_id, rate, server, output_path, seed, data_path, profile
     cmd = [
         "guidellm", "benchmark",
         "--target", server,
+        "--model", "openai/gpt-oss-20b",
         "--rate-type", profile,
         "--rate", f"{rate:.2f}",
         "--output-path", output_path,

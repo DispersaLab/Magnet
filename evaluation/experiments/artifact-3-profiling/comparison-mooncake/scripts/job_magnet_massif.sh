@@ -166,6 +166,7 @@ run_experiment() {
       --environment=${MAGNET_ROOT}/evaluation/dependencies/guidellm-0.3.1/docker/guidellm.toml \
       guidellm benchmark \
         --target "${ROUTER_URL}" \
+        --model "openai/gpt-oss-20b" \
         --rate-type constant \
         --rate 50 \
         --output-path "${RES_DIR}/window_0.csv" \

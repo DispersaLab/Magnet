@@ -38,6 +38,7 @@ mkdir -p "${RESULTS_DIR}"
 echo "Starting benchmark..."
 guidellm benchmark \
   --target "${ROUTER_URL}" \
+  --model "${MODEL_NAME}" \
   --rate-type constant \
   --rate "${RATE}" \
   --output-path "${RESULTS_DIR}/window_0.json" \
