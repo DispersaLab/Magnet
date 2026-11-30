@@ -167,7 +167,8 @@ def load_metrics_for_lbr(root_dir):
     """For each server instance (metrics_N/ subdir) aggregate requests and tokens.
 
     Returns a DataFrame with columns:
-      Strategy, Run, Server, RequestCount, PromptTokens, CompletionTokens.
+      Strategy, Run, Server, RequestCount, PromptTokens, CompletionTokens,
+      CachedTokens, CachePromptTokens, CacheRequests.
     """
     records = []
     for strategy in os.listdir(root_dir):
@@ -185,6 +186,7 @@ def load_metrics_for_lbr(root_dir):
                 total_rows = 0
                 prompt_tokens = 0
                 completion_tokens = 0
+                cached_tokens = cache_prompt_tokens = cache_requests = 0
                 for csv_file in glob.glob(os.path.join(metrics_dir, "*.csv")):
                     try:
                         df = pd.read_csv(csv_file)
@@ -193,6 +195,15 @@ def load_metrics_for_lbr(root_dir):
                             prompt_tokens += df['prompt_tokens'].sum()
                         if 'completion_tokens' in df.columns:
                             completion_tokens += df['completion_tokens'].sum()
+                        if {'prompt_tokens', 'completion_tokens', 'cached_tokens'}.issubset(df.columns):
+                            prompt = pd.to_numeric(df['prompt_tokens'], errors='coerce')
+                            completion = pd.to_numeric(df['completion_tokens'], errors='coerce')
+                            cached = pd.to_numeric(df['cached_tokens'], errors='coerce')
+                            probe = prompt.eq(2) & completion.eq(1)
+                            valid = ~probe & prompt.gt(0) & cached.ge(0) & cached.le(prompt)
+                            cached_tokens += cached[valid].sum()
+                            cache_prompt_tokens += prompt[valid].sum()
+                            cache_requests += valid.sum()
                     except Exception as e:
                         print(f"Warning: Could not load {csv_file}: {e}")
                 if total_rows > 0:
@@ -203,6 +214,9 @@ def load_metrics_for_lbr(root_dir):
                         'RequestCount': total_rows,
                         'PromptTokens': prompt_tokens,
                         'CompletionTokens': completion_tokens,
+                        'CachedTokens': cached_tokens,
+                        'CachePromptTokens': cache_prompt_tokens,
+                        'CacheRequests': cache_requests,
                     })
     if not records:
         print("Warning: No metrics_N/ directories with CSV data found.")
@@ -333,6 +347,10 @@ def analyze_directory(root_dir, output_prefix="comparison"):
     print("Loading per-server metrics for LIR...")
     lbr_data = load_metrics_for_lbr(root_dir)
     lbr_df = compute_lbr(lbr_data) if not lbr_data.empty else pd.DataFrame()
+    cache_totals = {}
+    if not lbr_data.empty:
+        cache_cols = ['CachedTokens', 'CachePromptTokens', 'CacheRequests']
+        cache_totals = lbr_data.groupby(['Strategy', 'Run'])[cache_cols].sum().to_dict('index')
 
     def style_ax(ax, xl, yl, t):
         ax.set_title(t); ax.set_xlabel(xl); ax.set_ylabel(yl)
@@ -457,8 +475,8 @@ def analyze_directory(root_dir, output_prefix="comparison"):
     for strategy in strategies:
         data = df_raw[df_raw['Strategy'] == strategy]
         run_records = []
-        for _, run_data in data.groupby('Run'):
-            rec = {}
+        for run, run_data in data.groupby('Run'):
+            rec = {'CacheHitRatio': np.nan}
             # Latency: weighted by Successful Requests
             rec['TTFT'], _    = compute_weighted_stats(run_data, 'Total Time to first token ms mean',   weight_col='Successful Requests', ddof=1)
             rec['Latency'], _ = compute_weighted_stats(run_data, 'Total Request latency mean',          weight_col='Successful Requests', ddof=1)
@@ -484,6 +502,9 @@ def analyze_directory(root_dir, output_prefix="comparison"):
             rec['Successful_Reqs'] = run_data['Successful Requests'].sum()
             rec['Errored_Reqs']    = run_data['Errored Requests'].sum() if 'Errored Requests' in run_data else 0
             rec['Incomplete_Reqs'] = run_data['Incomplete Requests'].sum() if 'Incomplete Requests' in run_data else 0
+            cache = cache_totals.get((strategy, run))
+            if cache and cache['CacheRequests'] == rec['Successful_Reqs'] and cache['CachePromptTokens'] > 0:
+                rec['CacheHitRatio'] = cache['CachedTokens'] / cache['CachePromptTokens']
             run_records.append(rec)
 
         rdf = pd.DataFrame(run_records)
@@ -504,6 +525,14 @@ def analyze_directory(root_dir, output_prefix="comparison"):
         print(f"  [Global] Time per output token:  {m_tpot:.2f} ± {s_tpot:.2f} ms")
         print(f"  [Global] Requests per second:    {m_rps:.2f} ± {s_rps:.2f}")
         print(f"  [Global] Tokens per second:      {m_tps:.2f} ± {s_tps:.2f}")
+        cache_runs = rdf.dropna(subset=['CacheHitRatio'])
+        if cache_runs.empty:
+            print("  [Global] KV-cache hit ratio:    N/A")
+        else:
+            cache_mean = cache_runs['CacheHitRatio'].mean()
+            cache_sd = cache_runs['CacheHitRatio'].std(ddof=1)
+            sd_text = f" ± {100 * cache_sd:.2f}" if pd.notna(cache_sd) else " (SD N/A)"
+            print(f"  [Global] KV-cache hit ratio:    {cache_mean:.2%}{sd_text}")
         print(f"  [Avg per Run] Total Requests:    {int(rdf['Total_Reqs'].mean())}")
         print(f"  [Avg per Run] Successful:        {int(rdf['Successful_Reqs'].mean())}")
         print(f"  [Avg per Run] Errored:           {int(rdf['Errored_Reqs'].mean())}")
