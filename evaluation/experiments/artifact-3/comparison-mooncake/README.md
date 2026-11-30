@@ -10,6 +10,8 @@ This artifact provides guidelines to reproduce the comparison presented in Secti
 - Magnet (see [magnet/README.md](../../../../magnet/README.md))
 - llm-kvcache-affinity plugin (see [code/llm-kvcache-affinity/README.md](../../../code/llm-kvcache-affinity/README.md))
 - GuideLLM 0.3.1 (see [dependencies/guidellm/README.md](../../../dependencies/guidellm-0.3.1/README.md))
+- vLLM Router 0.1.12 for Round Robin and Cache Aware (see [dependencies/vllm-router/README.md](../../../dependencies/vllm-router/README.md))
+- vLLM Router 0.1.17 for KV Aware (see [dependencies/vllm-router-0.1.17/README.md](../../../dependencies/vllm-router-0.1.17/README.md))
 
 ## Hardware Requirements
 
@@ -39,7 +41,7 @@ mv processed_toolagent_trace.csv ../../experiments/artifact-3/comparison-mooncak
 
 ## Workflow - Common Server Setup
 
-All three experiments use the same Usagi server configuration unless noted otherwise. On each of the 4 **server nodes**, define the following parameters:
+All strategies use the same Usagi server configuration. On each of the 4 **server nodes**, define the following parameters.
 
 ```bash
 ENGINE="vllm-async"
@@ -179,6 +181,34 @@ vllm-router \
 
 On the **client node**, run `./scripts/run_experiment.sh` as described above.
 
+## Workflow - vLLM Router KV Aware
+
+On the **router node**, use vLLM Router 0.1.17.
+
+```bash
+vllm-router \
+  --host "0.0.0.0" \
+  --port ${ROUTER_PORT} \
+  --worker-urls \
+    "http://${SERVER_IP_1}:8000/api" \
+    "http://${SERVER_IP_2}:8000/api" \
+    "http://${SERVER_IP_3}:8000/api" \
+    "http://${SERVER_IP_4}:8000/api" \
+  --policy kv_aware \
+  --kv-event-model "openai/gpt-oss-20b" \
+  --kv-event-block-size 16 \
+  --kv-event-source "http://${SERVER_IP_1}:8000/api=tcp://${SERVER_IP_1}:5557" \
+  --kv-event-source "http://${SERVER_IP_2}:8000/api=tcp://${SERVER_IP_2}:5557" \
+  --kv-event-source "http://${SERVER_IP_3}:8000/api=tcp://${SERVER_IP_3}:5557" \
+  --kv-event-source "http://${SERVER_IP_4}:8000/api=tcp://${SERVER_IP_4}:5557" \
+  --kv-event-replay-source "http://${SERVER_IP_1}:8000/api=tcp://${SERVER_IP_1}:5558" \
+  --kv-event-replay-source "http://${SERVER_IP_2}:8000/api=tcp://${SERVER_IP_2}:5558" \
+  --kv-event-replay-source "http://${SERVER_IP_3}:8000/api=tcp://${SERVER_IP_3}:5558" \
+  --kv-event-replay-source "http://${SERVER_IP_4}:8000/api=tcp://${SERVER_IP_4}:5558" &
+```
+
+On the **client node**, run `./scripts/run_experiment.sh` as described above.
+
 ## Aggregating Results and Generating Plots
 
 [comparison.py](scripts/comparison.py) reads results across strategies and runs, then produces publication-ready PDF plots and a summary table.
@@ -197,7 +227,11 @@ results/
 │   └── job_xxxx/
 │       ├── window_0.csv
 │       └── metrics_<N>/
-└── vllm_router_cache_aware/
+├── vllm_router_cache_aware/
+│   └── job_xxxx/
+│       ├── window_0.csv
+│       └── metrics_<N>/
+└── vllm_router_precise/
     └── job_xxxx/
         ├── window_0.csv
         └── metrics_<N>/

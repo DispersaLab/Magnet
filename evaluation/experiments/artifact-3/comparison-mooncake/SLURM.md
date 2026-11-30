@@ -55,7 +55,7 @@ enroot import -x mount \
   podman://guidellm-0.3.1
 ```
 
-Build the vLLM Router image:
+Build the vLLM Router 0.1.12 image for round-robin and cache-aware routing.
 
 ```bash
 podman build -t vllm-router \
@@ -66,6 +66,19 @@ podman build -t vllm-router \
 enroot import -x mount \
   -o $SCRATCH/ce-images/vllm-router.sqsh \
   podman://vllm-router
+```
+
+Build the vLLM Router 0.1.17 image for KV-aware routing.
+
+```bash
+podman build -t vllm-router-0.1.17 \
+  -f evaluation/dependencies/vllm-router-0.1.17/docker/Dockerfile .
+```
+
+```bash
+enroot import -x mount \
+  -o $SCRATCH/ce-images/vllm-router-0.1.17.sqsh \
+  podman://vllm-router-0.1.17
 ```
 
 ## Run
@@ -88,6 +101,12 @@ For vLLM Router with round-robin policy:
 
 ```bash
 sbatch --parsable -A a-g200 -p normal scripts/run_job_kvcache_vllm_router-rr.sh
+```
+
+Submit the vLLM Router 0.1.17 job with the KV-aware policy.
+
+```bash
+sbatch --parsable -A a-g200 -p normal scripts/run_job_kvcache_vllm_router_precise.sh
 ```
 
 To submit all strategies at once:
