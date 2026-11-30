@@ -75,6 +75,30 @@ run_experiment() {
     echo "[$EXP_ID] Waiting for servers to initialize..."
     sleep 120
 
+    local backend_deadline=$((SECONDS + 300))
+    local ip url status
+    local -a pending_backends
+    while true; do
+        pending_backends=()
+        for ip in "$IP_1" "$IP_2" "$IP_3" "$IP_4"; do
+            url="http://${ip}:${SERVER_PORT}/api/health"
+            if ! status=$(curl -s -o /dev/null -w '%{http_code}' \
+                           --connect-timeout 1 --max-time 2 "$url") || [[ "$status" != 200 ]]; then
+                pending_backends+=("$url")
+            fi
+        done
+        if (( ${#pending_backends[@]} == 0 )); then
+            break
+        fi
+        if (( SECONDS >= backend_deadline )); then
+            printf 'ERROR: backend not ready: %s\n' "${pending_backends[@]}" >&2
+            kill "$PID_1" "$PID_2" "$PID_3" "$PID_4" 2>/dev/null
+            return 1
+        fi
+        sleep 2
+    done
+    echo "All Usagi backends are ready."
+
     echo "[$EXP_ID] Starting vllm-router (round_robin) on ${ROUTER}..."
     srun --nodes=1 --ntasks=1 -w ${ROUTER} --output=logs/router_${LOG_SUFFIX}.out --error=logs/router_${LOG_SUFFIX}.err \
       --environment=${MAGNET_ROOT}/evaluation/dependencies/vllm-router/docker/vllm-router.toml \
@@ -128,7 +152,7 @@ run_experiment() {
     echo "[$EXP_ID] Done."
 }
 
-run_experiment ${NODES[0]} ${NODES[1]} ${NODES[2]} ${NODES[3]} ${NODES[4]} ${NODES[5]}
+run_experiment ${NODES[0]} ${NODES[1]} ${NODES[2]} ${NODES[3]} ${NODES[4]} ${NODES[5]} || exit $?
 
 echo "=========================================="
 echo "Experiment completed!"
