@@ -74,7 +74,7 @@ usagi \
   --kv-events-config '{"enable_kv_cache_events": true, "replay_endpoint": "tcp://*:5558"}' &
 ```
 
-> **Only Push variant:** for the [Only Push + Least Loaded](#workflow---only-push--least-loaded) experiment, disable worker pulling by setting `SCHEDULER_PULL=false` in the environment before starting Usagi.
+> **Only Push variants:** set `SCHEDULER_PULL=false` in the environment before starting Usagi for both Only Push experiments.
 
 ### Prerequisites
 
@@ -184,6 +184,23 @@ magnet-bin \
 
 On the **client node**, run `./scripts/run_experiment.sh` as above.
 
+## Workflow - Only Push + Precise
+
+Follow the Only Push + Least Loaded workflow with `SCHEDULER_PULL=false`,
+a push batch size of 256, and a 100 ms push timeout. On the scheduler node,
+prepare the Precise configuration with a load penalty of 0.01.
+
+```bash
+python3 scripts/prepare_config.py \
+  --model "${MODEL_NAME}" \
+  --config config/magnet-only-push-precise.yaml \
+  --out /tmp/magnet-config.yaml \
+  --hf-cache-dir "${STORAGE_PATH}" \
+  --load-penalty 0.01
+```
+
+Start `magnet-bin` with the same backend arguments and run `./scripts/run_experiment.sh` on the client node.
+
 ### Metrics
 
 Each Usagi instance is started with `--metrics`, writing a per-request log to `metrics_<N>/metrics.csv` (one directory per server) inside each run folder. [comparison.py](scripts/comparison.py) uses these **only** to compute the **Load Imbalance Ratio (LIR, by requests)** across instances. The per-request TTFT/latency ECDFs and the percentile table instead come from the client-side (end-to-end) per-request data in the GuideLLM JSON reports (`window_0.json`).
@@ -208,7 +225,11 @@ results/
 │   └── job_xxxx/
 │       ├── window_0.json
 │       └── metrics_<N>/
-└── only_push_ll/
+├── only_push_ll/
+│   └── job_xxxx/
+│       ├── window_0.json
+│       └── metrics_<N>/
+└── only_push_precise/
     └── job_xxxx/
         ├── window_0.json
         └── metrics_<N>/
