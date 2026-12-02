@@ -92,6 +92,16 @@ def load_guidellm_reports(root_dir):
                 for b in report.benchmarks:
                     m = b.metrics
                     rs = b.run_stats.requests_made
+
+                    times = (
+                        (r.start_time, r.end_time,
+                         getattr(r.scheduler_info, 'targeted_start_time', None),
+                         r.time_to_first_token_ms)
+                        for r in b.requests.successful
+                    )
+                    scheduled_metrics = scheduled_run_metrics(
+                        times, rs.successful, m.time_to_first_token_ms.successful.count,
+                    )
                     summary_rows.append({
                         'Total Requests per second mean':        m.requests_per_second.total.mean,
                         'Total Requests per second std dev':     m.requests_per_second.total.std_dev,
@@ -112,6 +122,7 @@ def load_guidellm_reports(root_dir):
                         'window_id': w_id,
                         'Strategy': strategy,
                         'Run': run_job,
+                        **scheduled_metrics,
                     })
                     # request_latency is in seconds; ttft already in ms.
                     for r in b.requests.successful:
@@ -563,6 +574,68 @@ def analyze_directory(root_dir, output_prefix="comparison"):
                     continue
                 v = s_df[col].dropna()
                 print(f" {strat:<30} | {label:<10} | {v.min():>8.1f} | {v.quantile(0.50):>8.1f} | {v.quantile(0.90):>8.1f} | {v.quantile(0.99):>8.1f} | {v.max():>8.1f}")
+
+    scheduled_runs = []
+    for (strategy, run), windows in df_raw.groupby(['Strategy', 'Run']):
+        metrics = {}
+        if windows['window_id'].tolist() == [0]:
+            metrics = {
+                name: windows[name].iat[0] for name in (
+                    'scheduled_latency_s', 'dispatch_delay_ms', 'scheduled_ttft_ms',
+                    'early_dispatches', 'min_dispatch_delay_ms',
+                ) if name in windows
+            }
+        scheduled_runs.append({'Strategy': strategy, 'Run': run, **metrics})
+    print_scheduled_summary(pd.DataFrame(scheduled_runs))
+
+
+def scheduled_run_metrics(requests, n_success, ttft_count):
+    times = pd.DataFrame(requests, columns=['start', 'end', 'target', 'ttft'])
+    if times.empty or len(times) != n_success:
+        return {}
+    valid_ttft = times['ttft'].notna()
+    times = times.apply(pd.to_numeric, errors='coerce')
+    times = times.where(np.isfinite(times) & times.ge(0))
+    delay = (times['start'] - times['target'].where(times['target'].gt(0))) * 1000
+    latency = times['end'].where(times['end'].ge(times['start'])) - times['target']
+    latency = latency.where(delay.notna() & latency.ge(0))
+    ttft = (times['ttft'] + delay)[valid_ttft]
+    ttft = ttft.where(ttft.ge(0))
+    return {
+        'scheduled_latency_s': latency.mean() if latency.notna().all() else np.nan,
+        'dispatch_delay_ms': delay.mean() if delay.notna().all() else np.nan,
+        'scheduled_ttft_ms': ttft.mean() if len(ttft) == ttft_count and ttft.notna().all() else np.nan,
+        'early_dispatches': delay.lt(0).sum(),
+        'min_dispatch_delay_ms': delay.min(),
+    }
+
+
+def print_scheduled_summary(runs):
+    labels = {
+        'scheduled_latency_s': 'Latency from scheduled arrival (s)',
+        'dispatch_delay_ms': 'Dispatch delay (ms)',
+        'scheduled_ttft_ms': 'TTFT from scheduled arrival (ms)',
+    }
+    rows = [['Strategy', *labels.values()]]
+    for strategy, group in runs.groupby('Strategy'):
+        row = [strategy]
+        for column in labels:
+            values = group.get(column, pd.Series(dtype=float)).dropna()
+            text = f"{values.mean():.4f}" if not values.empty else "N/A"
+            if len(values) > 1:
+                text += f" ± {values.std(ddof=1):.4f}"
+            if 0 < len(values) < len(group):
+                text += f" ({len(values)}/{len(group)} runs)"
+            row.append(text)
+        rows.append(row)
+
+    widths = [max(map(len, column)) for column in zip(*rows)]
+    print("\nScheduled-arrival metrics")
+    for row in (rows[0], ['-' * width for width in widths], *rows[1:]):
+        print(f"{row[0]:<{widths[0]}} | " + " | ".join(
+            f"{value:>{width}}" for value, width in zip(row[1:], widths[1:])
+        ))
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

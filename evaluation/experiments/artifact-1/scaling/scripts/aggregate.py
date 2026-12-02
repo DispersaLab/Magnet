@@ -10,6 +10,7 @@ import argparse
 import itertools
 import sys
 import re
+import json
 
 # User-defined colorblind-friendly palette
 COLORBLIND_COLORS = [
@@ -602,6 +603,9 @@ def process_root_directory(root_dir, output_prefix="comparison"):
 
         print_latency_breakdowns(df_raw_combined)
 
+    if dfs_summary_all_runs:
+        print_scheduled_results(root_dir, df_all_runs)
+
 
 def print_latency_breakdowns(df_raw):
     """Print Mean, Min, P50, P90, P99, Max latency breakdown for queue vs inference"""
@@ -650,6 +654,146 @@ def print_latency_breakdowns(df_raw):
     print("="*150)
     _print_stats(df_raw, "GLOBAL AGGREGATE")
     print("="*150 + "\n")
+
+
+
+
+def scheduled_window_metrics(path):
+    with open(path) as f:
+        benchmark = json.load(f)['benchmarks'][0]
+    start, end = benchmark['start_time'], benchmark['end_time']
+    counts = benchmark['metrics']['request_totals']
+    measured = {}
+    for status in ('successful', 'incomplete', 'errored'):
+        measured[status] = [
+            r for r in benchmark['requests'][status]
+            if r['request_start_time'] <= end and r['request_end_time'] >= start
+        ]
+        if len(measured[status]) != counts[status]:
+            raise ValueError("measured request counts do not match GuideLLM")
+
+    successful = measured['successful']
+    total = successful + measured['incomplete'] + measured['errored']
+    for metric in ('request_latency', 'time_to_first_token_ms'):
+        for status, requests in (('successful', successful), ('total', total)):
+            if not requests:
+                continue
+            # Reproduce GuideLLM's published distribution before adjusting any timing.
+            values = [r[metric] or 0.0 for r in requests]
+            reported = benchmark['metrics'][metric][status]
+            expected = (reported['count'], reported['mean'], reported['std_dev'])
+            actual = (len(values), np.mean(values), np.std(values))
+            if not np.allclose(actual, expected, rtol=1e-8, atol=1e-9):
+                raise ValueError(f"{metric} ({status}) does not match GuideLLM")
+
+    if not successful:
+        return {'scheduled_requests': 0, 'scheduled_ttft_samples': 0}
+    times = pd.DataFrame([
+        (r['request_start_time'], r['request_end_time'],
+         r['info']['timings'].get('targeted_start'), r['time_to_first_token_ms'])
+        for r in successful
+    ], columns=['start', 'end', 'target', 'ttft'])
+    has_ttft = times['ttft'].notna()
+    times = times.apply(pd.to_numeric, errors='coerce')
+    times = times.where(np.isfinite(times) & times.ge(0))
+    delay = (times['start'] - times['target'].where(times['target'].gt(0))) * 1000
+    latency = times['end'].where(times['end'].ge(times['start'])) - times['target']
+    latency = latency.where(delay.notna() & latency.ge(0))
+    request_ttft = times.loc[has_ttft, 'ttft']
+    corrected = request_ttft + delay[has_ttft]
+    corrected = corrected.where(corrected.ge(0))
+    ttft_complete = not corrected.empty and corrected.notna().all()
+    return {
+        'scheduled_requests': len(successful),
+        'scheduled_ttft_samples': len(request_ttft),
+        'scheduled_latency_s': latency.mean() if latency.notna().all() else np.nan,
+        'dispatch_delay_ms': delay.mean() if delay.notna().all() else np.nan,
+        'request_ttft_ms': request_ttft.mean() if ttft_complete else np.nan,
+        'scheduled_ttft_ms': corrected.mean() if ttft_complete else np.nan,
+        'early_dispatches': delay.lt(0).sum(),
+        'min_dispatch_delay_ms': delay.min(),
+    }
+
+
+def scheduled_run_metrics(windows):
+    if sorted(windows['window_id']) != list(range(24)):
+        return {}
+    metrics = {}
+    for metric, weight in (
+        ('scheduled_latency_s', 'scheduled_requests'),
+        ('dispatch_delay_ms', 'scheduled_requests'),
+        ('request_ttft_ms', 'scheduled_ttft_samples'),
+        ('scheduled_ttft_ms', 'scheduled_ttft_samples'),
+    ):
+        if weight not in windows or metric not in windows:
+            metrics[metric] = np.nan
+            continue
+        # A window with no samples is available, and has zero weight for this metric.
+        has_samples = windows[weight].gt(0)
+        if windows[weight].notna().all() and windows.loc[has_samples, metric].notna().all():
+            metrics[metric], _ = compute_weighted_stats(
+                windows.loc[has_samples], metric, weight_col=weight, ddof=0
+            )
+        else:
+            metrics[metric] = np.nan
+    if 'early_dispatches' in windows:
+        metrics['early_dispatches'] = windows['early_dispatches'].sum()
+        metrics['min_dispatch_delay_ms'] = windows['min_dispatch_delay_ms'].min()
+    return metrics
+
+
+def print_scheduled_results(root_dir, summary):
+    results = []
+    issues = []
+    for (strategy, run_id), windows in summary.groupby(['Strategy', 'run_id']):
+        windows = windows.sort_values('window_id')
+        row = {'Strategy': strategy, 'Run': run_id, 'request_ttft_ms': np.nan}
+        if windows['window_id'].tolist() == list(range(24)):
+            row['Profile'] = tuple(windows['Name'])
+            window_metrics = []
+            for window_id in windows['window_id']:
+                path = os.path.join(root_dir, run_id, strategy, f"window_{window_id}.json")
+                try:
+                    window_metrics.append(scheduled_window_metrics(path))
+                except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
+                    issues.append(f"{strategy}/{run_id}/window_{window_id}.json: {e}")
+                    window_metrics.append({})
+            stats = windows[['window_id']].reset_index(drop=True).join(pd.DataFrame(window_metrics))
+            row.update(scheduled_run_metrics(stats))
+        results.append(row)
+    print_scheduled_summary(pd.DataFrame(results))
+    for issue in issues:
+        print(f"  Scheduled metrics unavailable for {issue}")
+
+
+def print_scheduled_summary(runs):
+    labels = {
+        'scheduled_latency_s': 'Latency from scheduled arrival (s)',
+        'dispatch_delay_ms': 'Dispatch delay (ms)',
+        'scheduled_ttft_ms': 'TTFT from scheduled arrival (ms)',
+    }
+    rows = [['Strategy', *labels.values()]]
+    for strategy, group in runs.groupby('Strategy'):
+        if 'Profile' in group and group['Profile'].nunique() > 1:
+            rows.append([f"{strategy} (mixed arrival profiles)", "N/A", "N/A", "N/A"])
+            continue
+        row = [strategy]
+        for column in labels:
+            values = group.get(column, pd.Series(dtype=float)).dropna()
+            text = f"{values.mean():.4f}" if not values.empty else "N/A"
+            if len(values) > 1:
+                text += f" ± {values.std(ddof=1):.4f}"
+            if 0 < len(values) < len(group):
+                text += f" ({len(values)}/{len(group)} runs)"
+            row.append(text)
+        rows.append(row)
+
+    widths = [max(map(len, column)) for column in zip(*rows)]
+    print("\nScheduled-arrival metrics")
+    for row in (rows[0], ['-' * width for width in widths], *rows[1:]):
+        print(f"{row[0]:<{widths[0]}} | " + " | ".join(
+            f"{value:>{width}}" for value, width in zip(row[1:], widths[1:])
+        ))
 
 
 if __name__ == "__main__":

@@ -719,6 +719,67 @@ def analyze_directory(root_dir, output_prefix):
         print()
         # Aggregate LIR table (already printed by plot_load_ratio — skip duplicate)
 
+    request_groups = {}
+    if not requests_df.empty:
+        request_groups = dict(tuple(requests_df.groupby(['Strategy', 'Run'])))
+    scheduled_runs = []
+    for (strategy, run), summary in df_summary.groupby(['Strategy', 'Run']):
+        metrics = {}
+        if len(summary) == 1:
+            row = summary.iloc[0]
+            requests = request_groups.get((strategy, run), pd.DataFrame())
+            metrics = scheduled_run_metrics(requests, row['n_total'], row['n_success'])
+        scheduled_runs.append({'Strategy': strategy, 'Run': run, **metrics})
+    print_scheduled_summary(pd.DataFrame(scheduled_runs))
+
+
+def scheduled_run_metrics(requests, n_total, n_success):
+    columns = ['latency_ms', 'send_delay_ms', 'ttft_ms']
+    if len(requests) != n_total or not set(columns + ['error']).issubset(requests):
+        return {}
+    ok = requests.loc[requests['error'].isna(), columns]
+    if ok.empty or len(ok) != n_success:
+        return {}
+
+    values = ok.apply(pd.to_numeric, errors='coerce')
+    values = values.where(np.isfinite(values) & values.ge(0))
+    delay = values['send_delay_ms']
+    latency = values['latency_ms'] + delay
+    ttft = (values['ttft_ms'] + delay)[ok['ttft_ms'].notna()]
+    return {
+        'scheduled_latency_s': latency.mean() / 1000 if latency.notna().all() else np.nan,
+        'dispatch_delay_ms': delay.mean() if delay.notna().all() else np.nan,
+        'scheduled_ttft_ms': ttft.mean() if ttft.notna().all() else np.nan,
+    }
+
+
+def print_scheduled_summary(runs):
+    labels = {
+        'scheduled_latency_s': 'Latency from scheduled arrival (s)',
+        'dispatch_delay_ms': 'Dispatch delay (ms)',
+        'scheduled_ttft_ms': 'TTFT from scheduled arrival (ms)',
+    }
+    rows = [['Strategy', *labels.values()]]
+    for strategy, group in runs.groupby('Strategy'):
+        row = [strategy]
+        for column in labels:
+            values = group.get(column, pd.Series(dtype=float)).dropna()
+            text = f"{values.mean():.4f}" if not values.empty else "N/A"
+            if len(values) > 1:
+                text += f" ± {values.std(ddof=1):.4f}"
+            if 0 < len(values) < len(group):
+                text += f" ({len(values)}/{len(group)} runs)"
+            row.append(text)
+        rows.append(row)
+
+    widths = [max(map(len, column)) for column in zip(*rows)]
+    print("\nScheduled-arrival metrics")
+    for row in (rows[0], ['-' * width for width in widths], *rows[1:]):
+        print(f"{row[0]:<{widths[0]}} | " + " | ".join(
+            f"{value:>{width}}" for value, width in zip(row[1:], widths[1:])
+        ))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Analyze summary logs and multi-GPU metrics")
     parser.add_argument("root_dir", help="Directory containing strategy subfolders")
