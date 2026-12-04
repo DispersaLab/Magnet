@@ -11,4 +11,4 @@ workdir = "${SCRATCH}/Magnet"
 [annotations]
 
 [env]
-GUIDELLM__MAX_CONCURRENCY = "2048"
+GUIDELLM__MAX_CONCURRENCY = "8192"

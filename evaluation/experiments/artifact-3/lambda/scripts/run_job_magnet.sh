@@ -11,6 +11,17 @@
 #SBATCH --output=logs/magnet_lambda_%j.out
 #SBATCH --error=logs/magnet_lambda_%j.err
 
+SINGLE_LOAD_PENALTY="${1:-}"
+OUTPUT_FORMAT="${2:-csv}"
+case "$SINGLE_LOAD_PENALTY" in
+    ""|0|0.01|0.10|0.5|1) ;;
+    *) echo "Invalid load penalty: $SINGLE_LOAD_PENALTY" >&2; exit 2 ;;
+esac
+case "$OUTPUT_FORMAT" in
+    csv|json) ;;
+    *) echo "Invalid output format: $OUTPUT_FORMAT" >&2; exit 2 ;;
+esac
+
 EXP_DIR="${SLURM_SUBMIT_DIR}"
 MAGNET_ROOT="$(cd "${EXP_DIR}/../../../../" && pwd)"
 
@@ -140,13 +151,16 @@ run_experiment() {
         --server "${ROUTER_URL}" \
         --output-dir "${RES_DIR}" \
         --base-dir "${EXP_DIR}/data/dataset_tmp/" \
-        --trace-csv "${EXP_DIR}/data/windows_summary-constant.csv"
+        --trace-csv "${EXP_DIR}/data/windows_summary-constant.csv" \
+        --output-format "$OUTPUT_FORMAT"
+    local BENCHMARK_EXIT=$?
 
-    echo "[$EXP_ID] Benchmark completed. Fetching magnet metrics..."
+    echo "[$EXP_ID] Benchmark exited with status $BENCHMARK_EXIT. Fetching magnet metrics..."
     local METRICS_CSV="${EXP_DIR}/results/magnet_metrics.csv"
     local CSV_HEADER="run_id,load_penalty,requests_total,requests_ok,requests_failed,cache_hits,cache_misses,cache_hit_ratio_pct,load_imbalance_ratio,ttfb_avg_us,service_time_avg_us,plugin_score_avg_us,plugin_score_count,plugin_event_avg_us,plugin_event_count"
     [ ! -f "$METRICS_CSV" ] && echo "$CSV_HEADER" > "$METRICS_CSV"
     METRICS_ROW=$(curl -sf "http://${ROUTER_IP}:${ROUTER_PORT}/metrics" \
+        | tee "${RES_DIR}/magnet-metrics.json" \
         | jq -r --arg run_id "${EXP_ID}_job_${SLURM_JOB_ID}" --arg lp "$LOAD_PENALTY" \
             '[$run_id,$lp,
               (.requests_total|tostring),(.requests_ok|tostring),(.requests_failed|tostring),
@@ -164,11 +178,18 @@ run_experiment() {
     fi
 
     # Step 5: Cleanup
-    echo "[$EXP_ID] Benchmark completed. Stopping services..."
+    echo "[$EXP_ID] Stopping services..."
     kill $ROUTER_PID $PID_1 $PID_2 $PID_3 $PID_4 2>/dev/null
     wait $ROUTER_PID $PID_1 $PID_2 $PID_3 $PID_4 2>/dev/null
     echo "[$EXP_ID] Done."
+    return "$BENCHMARK_EXIT"
 }
+
+if [ -n "$SINGLE_LOAD_PENALTY" ]; then
+    run_experiment "${NODES[@]:0:6}" "$SINGLE_LOAD_PENALTY" || exit $?
+    echo "Check results in: results/lambda_${SINGLE_LOAD_PENALTY}/job_${SLURM_JOB_ID}/"
+    exit 0
+fi
 
 # --- Parallel Execution of Experiments ---
 
