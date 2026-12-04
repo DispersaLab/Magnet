@@ -40,7 +40,7 @@ mkdir -p ../../experiments/artifact-3/lambda/data/
 mv dataset_tmp ../../experiments/artifact-3/lambda/data/dataset_tmp
 ```
 
-The load trace is `data/windows_summary-constant.csv` (constant 300 req/s).
+The load trace is `data/windows_summary-constant.csv` (constant 235 req/s).
 
 ## Workflow - Common Server Setup
 
