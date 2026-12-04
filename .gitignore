@@ -26,6 +26,7 @@ build/
 *.json
 *.log
 *.pdf
+*.tex
 *.hlog
 results/
 logs/
