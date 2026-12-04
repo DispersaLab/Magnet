@@ -239,14 +239,8 @@ To compare across multiple independent runs, add more `job_xxxx/` folders (one p
 
 ### Running the Script
 
-The script depends on GuideLLM to read the JSON reports:
-
 ```bash
-pip install guidellm==0.3.1
-```
-
-```bash
-python3 comparison.py <root_dir> --output <output_prefix>
+python3 scripts/comparison.py <root_dir> --output <output_prefix>
 ```
 
 | Argument   | Default      | Description                                           |

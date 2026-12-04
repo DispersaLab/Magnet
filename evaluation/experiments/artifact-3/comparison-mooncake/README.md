@@ -242,7 +242,7 @@ To compare across multiple independent runs, add more `job_xxxx/` folders (one p
 ### Running the Script
 
 ```bash
-python3 comparison.py <root_dir> --output <output_prefix>
+python3 script/comparison.py <root_dir> --output <output_prefix>
 ```
 
 | Argument   | Default      | Description                                           |

@@ -8,6 +8,7 @@ import numpy as np
 import os
 import glob
 import argparse
+import json
 
 # --- STYLE CONFIGURATION ---
 COLORBLIND_COLORS = [
@@ -40,8 +41,9 @@ def apply_publication_style():
     })
 
 def strategy_order(names):
-    """Only Push LL first (baseline lead), rest alphabetical."""
-    return sorted(names, key=lambda s: (s != 'Only Push LL', s))
+    """Keep the baseline mode first and its policies together."""
+    baseline_mode = 'Only Push LL'.rsplit(' ', 1)[0]
+    return sorted(names, key=lambda s: (s.rsplit(' ', 1)[0] != baseline_mode, s))
 
 def place_row(fig, left_in, gaps_in, right_in, bottom, top):
     """Manual 1-row layout: uniform panel width, per-gap inch spacing."""
@@ -55,15 +57,63 @@ def place_row(fig, left_in, gaps_in, right_in, bottom, top):
 
 # --- DATA LOADING & PROCESSING (from guidellm JSON reports) ---
 
+def load_guidellm_window(json_file, w_id, strategy, run_job):
+    with open(json_file) as f:
+        benchmarks = json.load(f)['benchmarks']
+
+    summary_rows = []
+    request_rows = []
+    for benchmark in benchmarks:
+        metrics = benchmark['metrics']
+        counts = benchmark['run_stats']['requests_made']
+        # GuideLLM 0.3.1 derives per-request latency and TTFT from these timestamps.
+        times = [
+            (r['start_time'], r['end_time'], r['scheduler_info'].get('targeted_start_time'),
+             1000 * (r['first_token_time'] - r['start_time']))
+            for r in benchmark['requests']['successful']
+        ]
+        scheduled_metrics = scheduled_run_metrics(
+            times, counts['successful'], metrics['time_to_first_token_ms']['successful']['count'],
+        )
+        summary_rows.append({
+            'Total Requests per second mean':        metrics['requests_per_second']['total']['mean'],
+            'Total Requests per second std dev':     metrics['requests_per_second']['total']['std_dev'],
+            'Total Tokens per second mean':          metrics['tokens_per_second']['total']['mean'],
+            'Total Tokens per second std dev':       metrics['tokens_per_second']['total']['std_dev'],
+            'Total Time to first token ms mean':     metrics['time_to_first_token_ms']['total']['mean'],
+            'Total Time to first token ms std dev':  metrics['time_to_first_token_ms']['total']['std_dev'],
+            'Total Request latency mean':            metrics['request_latency']['total']['mean'],
+            'Total Request latency std dev':         metrics['request_latency']['total']['std_dev'],
+            'Total Inter token latency ms mean':     metrics['inter_token_latency_ms']['total']['mean'],
+            'Total Inter token latency ms std dev':  metrics['inter_token_latency_ms']['total']['std_dev'],
+            'Total Time per output token ms mean':   metrics['time_per_output_token_ms']['total']['mean'],
+            'Total Time per output token ms std dev': metrics['time_per_output_token_ms']['total']['std_dev'],
+            'Total Requests':      counts['total'],
+            'Errored Requests':    counts['errored'],
+            'Incomplete Requests': counts['incomplete'],
+            'Name': str(w_id),
+            'window_id': w_id,
+            'Strategy': strategy,
+            'Run': run_job,
+            **scheduled_metrics,
+        })
+        for start, end, _, ttft in times:
+            request_rows.append({
+                'ttft_ms':    ttft,
+                'latency_ms': (end - start) * 1000.0,
+                'Strategy':   strategy,
+                'Run':        run_job,
+            })
+    return summary_rows, request_rows
+
+
 def load_guidellm_reports(root_dir):
-    """Load every window_*.json (one per run) once via guidellm.
+    """Load every window_*.json (one per run).
 
     Returns (summary_df, requests_df):
       - summary_df: aggregate means/std from the `total` status distributions.
       - requests_df: per-request ttft_ms / latency_ms (used only for ECDF/percentiles).
     """
-    from guidellm.benchmark.output import GenerativeBenchmarksReport
-
     if not os.path.isdir(root_dir):
         raise NotADirectoryError(f"Directory {root_dir} not found.")
 
@@ -84,56 +134,12 @@ def load_guidellm_reports(root_dir):
                 try:
                     w_id = int(os.path.basename(json_file)
                                .replace("window_", "").replace(".json", ""))
-                    report = GenerativeBenchmarksReport.load_file(json_file)
-                except Exception as e:
+                    summary, requests = load_guidellm_window(json_file, w_id, strategy, run_job)
+                except (OSError, ValueError, KeyError, TypeError) as e:
                     print(f"Warning: Could not load {json_file}: {e}")
                     continue
-
-                for b in report.benchmarks:
-                    m = b.metrics
-                    rs = b.run_stats.requests_made
-
-                    times = (
-                        (r.start_time, r.end_time,
-                         getattr(r.scheduler_info, 'targeted_start_time', None),
-                         r.time_to_first_token_ms)
-                        for r in b.requests.successful
-                    )
-                    scheduled_metrics = scheduled_run_metrics(
-                        times, rs.successful, m.time_to_first_token_ms.successful.count,
-                    )
-                    summary_rows.append({
-                        'Total Requests per second mean':        m.requests_per_second.total.mean,
-                        'Total Requests per second std dev':     m.requests_per_second.total.std_dev,
-                        'Total Tokens per second mean':          m.tokens_per_second.total.mean,
-                        'Total Tokens per second std dev':       m.tokens_per_second.total.std_dev,
-                        'Total Time to first token ms mean':     m.time_to_first_token_ms.total.mean,
-                        'Total Time to first token ms std dev':  m.time_to_first_token_ms.total.std_dev,
-                        'Total Request latency mean':            m.request_latency.total.mean,
-                        'Total Request latency std dev':         m.request_latency.total.std_dev,
-                        'Total Inter token latency ms mean':     m.inter_token_latency_ms.total.mean,
-                        'Total Inter token latency ms std dev':  m.inter_token_latency_ms.total.std_dev,
-                        'Total Time per output token ms mean':   m.time_per_output_token_ms.total.mean,
-                        'Total Time per output token ms std dev': m.time_per_output_token_ms.total.std_dev,
-                        'Total Requests':      rs.total,
-                        'Errored Requests':    rs.errored,
-                        'Incomplete Requests': rs.incomplete,
-                        'Name': str(w_id),
-                        'window_id': w_id,
-                        'Strategy': strategy,
-                        'Run': run_job,
-                        **scheduled_metrics,
-                    })
-                    # request_latency is in seconds; ttft already in ms.
-                    for r in b.requests.successful:
-                        request_rows.append({
-                            'ttft_ms':    r.time_to_first_token_ms,
-                            'latency_ms': r.request_latency * 1000.0,
-                            'Strategy':   strategy,
-                            'Run':        run_job,
-                        })
-
-                del report  # release the large report before the next file
+                summary_rows.extend(summary)
+                request_rows.extend(requests)
 
     if not summary_rows:
         raise ValueError(f"No window_*.json files found in {root_dir}.")
@@ -299,7 +305,7 @@ def plot_ecdf_combined(requests_df, color_map, output_path):
 
     handles = [Line2D([0], [0], color=color_map[s], lw=1.5) for s in strategies]
     fig.legend(handles, strategies, loc='lower center', bbox_to_anchor=(0.5, 0.00),
-               ncol=min(4, len(strategies)), frameon=False)
+               ncol=min(4, len(strategies)), columnspacing=0.5, frameon=False)
     fig.tight_layout(rect=(0.01, 0.08, 1, 1), pad=0.4)
     fig.savefig(output_path)
     plt.close()
@@ -471,7 +477,7 @@ def analyze_directory(root_dir, output_prefix="comparison"):
     for ax in (ax_lb, ax_l, ax_tt, ax_tp):
         ax.yaxis.set_major_locator(MaxNLocator(nbins=4, steps=[1, 2, 5, 10]))
     fig.legend(handles, strategies, loc='lower center', bbox_to_anchor=(0.5, -0.29),
-               ncol=min(4, len(strategies)), frameon=False)
+               ncol=min(4, len(strategies)), columnspacing=0.5, frameon=False)
     fig.savefig(f'{output_prefix}_latency_ttft_tpot.pdf', bbox_inches='tight'); plt.close()
 
     # 3. ECDF plots (per-request, from JSON) and per-run load ratio (per-server, from Usagi metrics)
