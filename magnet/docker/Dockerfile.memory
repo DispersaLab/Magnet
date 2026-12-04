@@ -13,7 +13,7 @@ COPY evaluation/code/least-loaded-tokens/ ./evaluation/code/least-loaded-tokens/
 
 # Build magnet-bin with jemalloc-based memory profiling enabled
 WORKDIR /workspace/magnet
-RUN cargo +"${MAGNET_RUST_TOOLCHAIN}" install --locked --path . --bin magnet-bin --features memory-profiling
+RUN cargo +"${MAGNET_RUST_TOOLCHAIN}" install --locked --no-default-features --path . --bin magnet-bin --features memory-profiling
 
 # Build WASM plugins at release (no profiling flags needed here)
 WORKDIR /workspace/evaluation/code/llm-kvcache-affinity
