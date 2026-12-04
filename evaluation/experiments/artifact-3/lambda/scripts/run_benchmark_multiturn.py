@@ -55,7 +55,7 @@ def main():
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
     parser.add_argument("--profile", default="constant", help="Arrival rate type (constant, poisson, etc.)")
     parser.add_argument("--output-dir", required=True, help="Directory to store benchmark outputs")
-    parser.add_argument("--output-format", choices=("csv", "json"), default="csv")
+    parser.add_argument("--output-format", choices=("csv", "json"), default="json")
     args = parser.parse_args()
 
     os.makedirs(args.output_dir, exist_ok=True)

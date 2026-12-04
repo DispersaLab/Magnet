@@ -12,7 +12,7 @@
 #SBATCH --error=logs/magnet_lambda_%j.err
 
 SINGLE_LOAD_PENALTY="${1:-}"
-OUTPUT_FORMAT="${2:-csv}"
+OUTPUT_FORMAT="${2:-json}"
 case "$SINGLE_LOAD_PENALTY" in
     ""|0|0.01|0.10|0.5|1) ;;
     *) echo "Invalid load penalty: $SINGLE_LOAD_PENALTY" >&2; exit 2 ;;

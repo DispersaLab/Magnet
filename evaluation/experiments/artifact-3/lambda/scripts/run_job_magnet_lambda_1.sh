@@ -11,4 +11,4 @@
 #SBATCH --output=logs/magnet_lambda_%j.out
 #SBATCH --error=logs/magnet_lambda_%j.err
 
-exec bash "${SLURM_SUBMIT_DIR}/scripts/run_job_magnet.sh" 1 "${1:-csv}"
+exec bash "${SLURM_SUBMIT_DIR}/scripts/run_job_magnet.sh" 1 "$@"
