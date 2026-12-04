@@ -229,7 +229,7 @@ srun --nodes=1 --ntasks=1 -w ${CLIENT_NODE} \
     --trace "${EXP_DIR}/data/trace_conversational.json" \
     --url "${ROUTER_URL}" \
     --model "openai/gpt-oss-20b" \
-    --max-concurrency 1024 \
+    --max-concurrency 4096 \
     --output "${RES_DIR}"
 
 

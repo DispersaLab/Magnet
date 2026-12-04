@@ -39,7 +39,7 @@ load-generator \
   --trace "${TRACE_PATH}" \
   --url "http://${SERVER_IP}:8080/api" \
   --model "${MODEL_NAME}" \
-  --max-concurrency 1024 \
+  --max-concurrency 4096 \
   --output "${RESULTS_DIR}"
 
 echo "Experiment completed!"
