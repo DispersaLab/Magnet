@@ -98,7 +98,8 @@ def load_metrics_for_lbr(root_dir):
     """For each server instance (metrics_N/ subdir) aggregate requests and tokens.
 
     Returns a DataFrame with columns:
-      Strategy, Run, Server, RequestCount, PromptTokens, CompletionTokens.
+      Strategy, Run, Server, RequestCount, PromptTokens, CompletionTokens,
+      CachedTokens, CachePromptTokens, CacheRequests.
     """
     records = []
     for strategy in os.listdir(root_dir):
@@ -116,6 +117,7 @@ def load_metrics_for_lbr(root_dir):
                 total_rows = 0
                 prompt_tokens = 0
                 completion_tokens = 0
+                cached_tokens = cache_prompt_tokens = cache_requests = 0
                 for csv_file in glob.glob(os.path.join(metrics_dir, "*.csv")):
                     try:
                         df = pd.read_csv(csv_file)
@@ -124,6 +126,13 @@ def load_metrics_for_lbr(root_dir):
                             prompt_tokens += df['prompt_tokens'].sum()
                         if 'completion_tokens' in df.columns:
                             completion_tokens += df['completion_tokens'].sum()
+                        if {'prompt_tokens', 'cached_tokens'}.issubset(df.columns):
+                            prompt = pd.to_numeric(df['prompt_tokens'], errors='coerce')
+                            cached = pd.to_numeric(df['cached_tokens'], errors='coerce')
+                            valid = prompt.gt(0) & cached.ge(0) & cached.le(prompt)
+                            cached_tokens += cached[valid].sum()
+                            cache_prompt_tokens += prompt[valid].sum()
+                            cache_requests += valid.sum()
                     except Exception as e:
                         print(f"Warning: Could not load {csv_file}: {e}")
                 if total_rows > 0:
@@ -134,6 +143,9 @@ def load_metrics_for_lbr(root_dir):
                         'RequestCount': total_rows,
                         'PromptTokens': prompt_tokens,
                         'CompletionTokens': completion_tokens,
+                        'CachedTokens': cached_tokens,
+                        'CachePromptTokens': cache_prompt_tokens,
+                        'CacheRequests': cache_requests,
                     })
     if not records:
         print("Warning: No metrics_N/ directories with CSV data found.")
@@ -266,6 +278,17 @@ def analyze_directory(root_dir, output_prefix):
     lbr_data = load_metrics_for_lbr(root_dir)
     lbr_df = compute_lbr(lbr_data) if not lbr_data.empty else pd.DataFrame()
     x_positions = np.arange(len(strategies))
+
+    cache_stats = {}
+    if not lbr_data.empty:
+        cache_cols = ['CachedTokens', 'CachePromptTokens', 'CacheRequests']
+        cache_runs = lbr_data.groupby(['Strategy', 'Run'])[cache_cols].sum()
+        runs = df_summary.set_index(['Strategy', 'Run'])
+        expected = runs.get('cache_metrics_requests', runs['n_success']).fillna(runs['n_success'])
+        valid = (cache_runs['CacheRequests'].eq(expected.reindex(cache_runs.index))
+                 & cache_runs['CachePromptTokens'].gt(0))
+        ratios = cache_runs.loc[valid, 'CachedTokens'] / cache_runs.loc[valid, 'CachePromptTokens']
+        cache_stats = ratios.groupby(level='Strategy').agg(['mean', 'std']).to_dict('index')
 
     # Aggregate performance metrics across runs: mean ± std(ddof=1) per strategy.
     # n_total / n_success are constant across runs — take first value.
@@ -426,7 +449,7 @@ def analyze_directory(root_dir, output_prefix):
 
     # --- PRINT GLOBAL SUMMARIES ---
     print(f"\n{'#'*105}\nTEST SUMMARY METRICS\n{'#'*105}")
-    print(f"{'Strategy':<15} | {'RPS (mean±std)':<14} | {'TTFT ms (mean±std)':<14} | {'Latency ms (mean±std)':<16} | {'Success Ratio':<20} | {'GPU Util (Per Device)':<25}")
+    print(f"{'Strategy':<15} | {'RPS (mean±std)':<14} | {'TTFT ms (mean±std)':<14} | {'Latency ms (mean±std)':<16} | {'Success Ratio':<20} | {'GPU Util (Per Device)':<25} | {'KV-cache hit ratio'}")
     print("-" * 105)
     
     # Prepare a dictionary to print the average utilization for each GPU to the screen
@@ -450,7 +473,13 @@ def analyze_directory(root_dir, output_prefix):
         success_ratio = (n_succ / n_tot * 100) if n_tot > 0 else 0
         n_runs = n_runs_per_strat.get(strat, 1)
         gpu_util_str = gpu_stats.get(strat, "N/A")
-        print(f"{strat:<15} | {rps_str:<14} | {ttft_str:<14} | {lat_str:<16} | {success_ratio:>5.2f}% ({n_succ}/{n_tot}) [n={n_runs}] | {gpu_util_str:<25}")
+        cache = cache_stats.get(strat)
+        cache_text = "N/A"
+        if cache:
+            cache_sd = cache['std']
+            sd_text = f" ± {100 * cache_sd:.2f}" if pd.notna(cache_sd) else " (SD N/A)"
+            cache_text = f"{cache['mean']:.2%}{sd_text}"
+        print(f"{strat:<15} | {rps_str:<14} | {ttft_str:<14} | {lat_str:<16} | {success_ratio:>5.2f}% ({n_succ}/{n_tot}) [n={n_runs}] | {gpu_util_str:<25} | {cache_text}")
 
     if not lbr_df.empty:
         print(f"\n{'#'*105}\nLOAD IMBALANCE RATIO  (LIR = max / mean across servers, 1.0 = perfect)\n{'#'*105}")

@@ -184,7 +184,7 @@ results/
         └── ...
 ```
 
-The replay writes one `window_N.json` report per turn by default. The plot script below expects CSV reports. For CSV output, pass `--output-format csv` to `run_benchmark_multiturn.py` or `csv` to a single-value Slurm launcher. To compare across multiple independent runs, add more `job_xxxx/` folders (one per run) under each configuration folder.
+The replay writes one `window_N.json` report per turn by default. The plot script below accepts JSON and CSV reports. For CSV output, pass `--output-format csv` to `run_benchmark_multiturn.py` or `csv` to a single-value Slurm launcher. To compare across multiple independent runs, add more `job_xxxx/` folders (one per run) under each configuration folder.
 
 ### Generating Plots
 
