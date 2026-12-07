@@ -249,3 +249,5 @@ python3 script/comparison.py <root_dir> --output <output_prefix>
 | ---------- | ------------ | ----------------------------------------------------- |
 | `root_dir` | *(required)* | Root directory containing `strategy/run/` subfolders  |
 | `--output` | `comparison` | Prefix for all output files                           |
+
+With SciPy 1.15 or later, run `python3 scripts/statistical_significance.py <root_dir> --magnet magnet` on the same results directory to compare Magnet against each baseline using two-sided Welch tests with Holm-adjusted p-values and 95% bootstrap confidence intervals for relative changes.

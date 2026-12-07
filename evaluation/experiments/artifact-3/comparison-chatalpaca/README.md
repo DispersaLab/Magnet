@@ -303,3 +303,5 @@ python3 scripts/comparison.py <root_dir> --output <output_prefix> --bucket <buck
 | `root_dir` | *(required)* | Root directory containing `strategy/run/` subfolders  |
 | `--output` | `comparison` | Prefix for all output files                           |
 | `--bucket` | `10s`        | Time bucket for timeline plots: `1s`, `10s`, `5m`    |
+
+With SciPy 1.15 or later, run `python3 scripts/statistical_significance.py <root_dir> --magnet magnet` on the same results directory to compare Magnet against each baseline using two-sided Welch tests with Holm-adjusted p-values and 95% bootstrap confidence intervals for relative changes.
