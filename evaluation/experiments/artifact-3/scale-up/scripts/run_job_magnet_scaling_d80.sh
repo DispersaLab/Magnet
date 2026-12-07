@@ -67,7 +67,7 @@ run_experiment() {
       --environment=${EXP_DIR}/docker/usagi-ngc.toml \
       python3 "${EXP_DIR}/scripts/prepare_config.py" \
         --model "openai/gpt-oss-20b" \
-        --config "${EXP_DIR}/config/magnet-scaling-d80.yaml" \
+        --config "${EXP_DIR}/config/magnet-scaling.yaml" \
         --out "${CONFIG_OUT}" \
         --hf-cache-dir "${SCRATCH}/usagi_cache" \
         --load-penalty "${LOAD_PENALTY}"
