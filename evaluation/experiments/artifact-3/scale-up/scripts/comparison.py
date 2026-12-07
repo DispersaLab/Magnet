@@ -65,8 +65,9 @@ def load_all_results(root_dir):
             if os.path.isfile(summary_file):
                 try:
                     df_s = pd.read_csv(summary_file)
-                    df_s['Strategy'] = strategy
+                    df_s['Strategy'] = SCALING_ALIASES.get(strategy, strategy)
                     df_s['Run'] = run_job
+                    df_s['RunPath'] = run_path
                     summary_dfs.append(df_s)
                 except Exception as e:
                     print(f"Warning: Could not load {summary_file}: {e}")
@@ -78,7 +79,7 @@ def load_all_results(root_dir):
             for gpu_file in gpu_files:
                 try:
                     df_g = pd.read_csv(gpu_file)
-                    df_g['Strategy'] = strategy
+                    df_g['Strategy'] = SCALING_ALIASES.get(strategy, strategy)
                     df_g['Run'] = run_job
                     
                     # Extract GPU ID from filename (e.g., gpu_metrics_0.csv -> 0)
@@ -115,7 +116,7 @@ def load_requests_data(root_dir):
             if os.path.isfile(req_file):
                 try:
                     df = pd.read_csv(req_file)
-                    df['Strategy'] = strategy
+                    df['Strategy'] = SCALING_ALIASES.get(strategy, strategy)
                     df['Run'] = run_job
                     records.append(df)
                 except Exception as e:
@@ -178,7 +179,8 @@ def load_metrics_for_lbr(root_dir):
                 completion_tokens = 0
                 cached_tokens = cache_prompt_tokens = cache_requests = 0
                 first_arrival = np.inf
-                last_completion_bound = -np.inf
+                last_completion = -np.inf
+                timed_requests = 0
                 for csv_file in glob.glob(os.path.join(metrics_dir, "*.csv")):
                     try:
                         df = pd.read_csv(csv_file)
@@ -190,11 +192,12 @@ def load_metrics_for_lbr(root_dir):
                         if {'timestamp', 'e2e_latency'}.issubset(df.columns):
                             arrival = pd.to_numeric(df['timestamp'], errors='coerce')
                             elapsed = pd.to_numeric(df['e2e_latency'], errors='coerce')
-                            if arrival.notna().any():
-                                first_arrival = min(first_arrival, arrival.min())
-                            completion = arrival + elapsed.where(elapsed.ge(0))
-                            if completion.notna().any():
-                                last_completion_bound = max(last_completion_bound, completion.max())
+                            completion = arrival + elapsed
+                            valid_times = arrival.gt(0) & elapsed.ge(0) & np.isfinite(completion)
+                            if valid_times.any():
+                                first_arrival = min(first_arrival, arrival[valid_times].min())
+                                last_completion = max(last_completion, completion[valid_times].max())
+                                timed_requests += int(valid_times.sum())
                         if {'prompt_tokens', 'cached_tokens'}.issubset(df.columns):
                             prompt = pd.to_numeric(df['prompt_tokens'], errors='coerce')
                             cached = pd.to_numeric(df['cached_tokens'], errors='coerce')
@@ -206,7 +209,7 @@ def load_metrics_for_lbr(root_dir):
                         print(f"Warning: Could not load {csv_file}: {e}")
                 if total_rows > 0:
                     records.append({
-                        'Strategy': strategy,
+                        'Strategy': SCALING_ALIASES.get(strategy, strategy),
                         'Run': run_job,
                         'Server': server_id,
                         'RequestCount': total_rows,
@@ -216,7 +219,8 @@ def load_metrics_for_lbr(root_dir):
                         'CachePromptTokens': cache_prompt_tokens,
                         'CacheRequests': cache_requests,
                         'FirstArrival': first_arrival,
-                        'LastCompletionBound': last_completion_bound,
+                        'LastCompletion': last_completion,
+                        'TimedRequests': timed_requests,
                     })
     if not records:
         print("Warning: No metrics_N/ directories with CSV data found.")
@@ -358,7 +362,7 @@ def load_metrics_timeline(root_dir, max_servers=4):
                         df = pd.read_csv(csv_file)
                         if 'timestamp' not in df.columns:
                             continue
-                        df['Strategy'] = strategy
+                        df['Strategy'] = SCALING_ALIASES.get(strategy, strategy)
                         df['Run'] = run_job
                         df['Server'] = server_id
                         records.append(df)
@@ -585,7 +589,7 @@ def analyze_directory(root_dir, output_prefix):
         scheduled_runs.append({'Strategy': strategy, 'Run': run, **metrics})
     scheduled_runs = pd.DataFrame(scheduled_runs)
     run_metrics, gpu_runs, events, timelines = collect_metrics(
-        root_dir, df_summary, df_gpu, lbr_data, scheduled_runs,
+        df_summary, df_gpu, lbr_data, scheduled_runs,
     )
     gpu_agg = summarize(gpu_runs, ['Strategy', 'GPU_ID'], ['GPU', 'memUsed', 'memReserved'])
 
@@ -640,7 +644,7 @@ def analyze_directory(root_dir, output_prefix):
     else:
         fig, ax = plt.subplots(figsize=(7.0, 2.5))
         ax.axis('off')
-        ax.text(0.5, 0.5, 'No GPU data with a verified benchmark interval',
+        ax.text(0.5, 0.5, 'No GPU monitors cover a complete Usagi interval',
                 ha='center', va='center', transform=ax.transAxes)
         fig.savefig(f'{output_prefix}_gpu_aggregates.pdf', bbox_inches='tight')
         plt.close(fig)
@@ -773,9 +777,10 @@ def print_scheduled_summary(runs):
 
 GPU_METRICS = ["GPU", "memUsed", "memReserved"]
 RUN_KEYS = ["Strategy", "Run"]
+SCALING_ALIASES = {"magnet_scaling": "magnet_scaling_u200"}
 SENSITIVITY_ORDER = {
     "magnet_scaling_u100": "U100",
-    "magnet_scaling": "Original",
+    "magnet_scaling_u200": "U200",
     "magnet_scaling_u400": "U400",
     "magnet_scaling_d20": "D20",
     "magnet_scaling_d80": "D80",
@@ -783,6 +788,7 @@ SENSITIVITY_ORDER = {
 FIXED_COUNTS = {"Serverful": 4, "Magnet": 4, "magnet_fixed": 4, "magnet_lp_0.01": 4,
                 "fixed_pool": 4, "Single Instance": 1, "magnet_single": 1, "single": 1}
 INIT = re.compile(r"AppState initialized: (\d+) total backends, (\d+) initially active, scaling=(true|false)")
+SCALING_CONFIG = re.compile(r"magnet_bin\]\s+scaling: enabled, scale_up=(\d+), scale_down_threshold=([\d.]+),")
 EVENT = re.compile(r"^\[(\S+).*?Scaling (UP|DOWN): (\d+) -> (\d+) active backends")
 
 
@@ -808,7 +814,28 @@ def replay_bounds(path, duration_s):
     return launch, finish, latest_start, earliest_end
 
 
-def router_steps(path, metadata, bounds, duration_s):
+def router_run_config(log_path):
+    thresholds = None
+    with log_path.open() as log:
+        for line in log:
+            if match := SCALING_CONFIG.search(line):
+                thresholds = match.groups()
+            elif match := INIT.search(line):
+                total, initial, enabled = match.groups()
+                break
+        else:
+            raise ValueError("Missing router initialization")
+    if enabled != "true" or thresholds is None:
+        raise ValueError("Missing scaling configuration in router log")
+    up, down = thresholds
+    return {
+        "serving_devices": int(total), "initial_active": int(initial),
+        "scaling_enabled": True, "scale_up_threshold": int(up),
+        "scale_down_absolute": int(up) * float(down),
+    }
+
+
+def router_steps(path, log_path, metadata, bounds, duration_s):
     """Read routing state transitions in logged order and validate final state."""
     launch, finish, latest_start, _ = bounds
     start = (launch + latest_start) / 2
@@ -818,7 +845,7 @@ def router_steps(path, metadata, bounds, duration_s):
     previous_time = -np.inf
     previous_transition = None
 
-    with (path / "router.err").open() as log:
+    with log_path.open() as log:
         for line in log:
             if match := INIT.search(line):
                 total, initial, enabled = match.groups()
@@ -854,38 +881,49 @@ def router_steps(path, metadata, bounds, duration_s):
     return times, active, events
 
 
-def gpu_run_means(samples, bounds):
+def usagi_window(servers, expected_requests, device_count):
+    if len(servers) != device_count:
+        raise ValueError(f"Usagi metrics from {len(servers)}/{device_count} backends")
+    valid = servers["TimedRequests"].sum()
+    if valid != expected_requests or valid != servers["RequestCount"].sum():
+        raise ValueError(f"Usagi timestamps for {valid}/{expected_requests} requests")
+    first = servers["FirstArrival"].min()
+    last = servers["LastCompletion"].max()
+    if not np.isfinite(first) or not np.isfinite(last) or first >= last:
+        raise ValueError("Invalid Usagi request interval")
+    return first, last
+
+
+def gpu_run_means(samples, window, run_label):
     if samples.empty:
         return []
-    launch, finish, latest_start, earliest_end = bounds
+    first, last = window
     result = []
     for device, gpu in samples.groupby("GPU_ID"):
-        gpu = gpu[["time", *GPU_METRICS]].apply(pd.to_numeric, errors="coerce").dropna()
+        gpu = gpu.reindex(columns=["time", *GPU_METRICS]).apply(pd.to_numeric, errors="coerce")
+        gpu = gpu.loc[np.isfinite(gpu).all(axis=1)]
         epoch = gpu["time"].to_numpy() / 1e9
-        if not len(epoch) or epoch[0] > launch or epoch[-1] < finish:
-            continue
+        # The monitor samples at 1 Hz. Allow one sample of uncertainty at each edge.
         gaps = np.diff(epoch)
-        within_envelope = (epoch[:-1] < finish) & (epoch[1:] > launch)
-        if (gaps <= 0).any() or (gaps[within_envelope] > 3).any():
+        within = (epoch[:-1] < last) & (epoch[1:] > first)
+        selected = gpu.loc[(epoch >= first) & (epoch <= last), GPU_METRICS]
+        if (selected.empty or epoch[0] > first + 1.5 or epoch[-1] < last - 1.5
+                or (gaps <= 0).any() or (gaps[within] > 3).any()):
+            print(f"Warning: {run_label}: GPU {device} does not cover the Usagi interval")
             continue
-        selected = gpu.loc[(epoch >= latest_start) & (epoch <= earliest_end), GPU_METRICS]
-        if not selected.empty:
-            result.append({"GPU_ID": device, "Samples": len(selected), **selected.mean().to_dict()})
+        result.append({"GPU_ID": device, "Samples": len(selected), **selected.mean().to_dict()})
     return result
 
 
-def collect_metrics(root_dir, summary, gpu_samples, servers, scheduled_runs):
-    root = Path(root_dir)
+def collect_metrics(summary, gpu_samples, servers, scheduled_runs):
     gpu_groups = dict(tuple(gpu_samples.groupby(RUN_KEYS))) if not gpu_samples.empty else {}
     cache_columns = ["CachedTokens", "CachePromptTokens", "CacheRequests"]
     cache = servers.groupby(RUN_KEYS)[cache_columns].sum().to_dict("index") if not servers.empty else {}
-    server_windows = {} if servers.empty else servers.groupby(RUN_KEYS).agg(
-        first=("FirstArrival", "min"), last=("LastCompletionBound", "max")
-    ).to_dict("index")
+    server_groups = dict(tuple(servers.groupby(RUN_KEYS))) if not servers.empty else {}
     run_rows, gpu_rows, event_rows, timelines = [], [], [], {}
     for _, row in summary.iterrows():
         strategy, run = key = row["Strategy"], row["Run"]
-        path = root / strategy / run
+        path = Path(row["RunPath"])
         duration = float(row["duration_s"])
         record = dict(zip(RUN_KEYS, key))
         record.update(row[["rps", "ttft_mean_ms", "latency_mean_ms", "duration_s"]].to_dict())
@@ -904,34 +942,25 @@ def collect_metrics(root_dir, summary, gpu_samples, servers, scheduled_runs):
         if cache_covered:
             record["cache_hit_pct"] = 100 * tokens["CachedTokens"] / tokens["CachePromptTokens"]
 
-        bounds = None
+        scaling = strategy == "Serverless" or strategy in SENSITIVITY_ORDER
+        device_count = 4 if scaling else FIXED_COUNTS.get(strategy)
+        if device_count is None:
+            run_rows.append(record)
+            continue
+
         try:
-            config = path / "run.json"
-            metadata = json.loads(config.read_text()) if config.is_file() else None
-            device_count = metadata["serving_devices"] if metadata is not None else FIXED_COUNTS.get(strategy)
-            if device_count is None:
-                run_rows.append(record)
-                continue
-            if (path / "benchmark-window.csv").is_file():
+            if scaling:
+                record["Experiment"] = strategy
                 bounds = replay_bounds(path, duration)
                 record["start_uncertainty_s"] = bounds[2] - bounds[0]
-                record["gpu_window_source"] = "client process bounds and replay duration"
-            if metadata is not None:
-                record.update(Experiment=metadata["experiment"], scale_up_threshold=metadata["scale_up_threshold"],
+                log_path = path / "router.err"
+                metadata = router_run_config(log_path)
+                device_count = metadata["serving_devices"]
+                record.update(scale_up_threshold=metadata["scale_up_threshold"],
                               scale_down_absolute=metadata["scale_down_absolute"])
-                if bounds is None:
-                    raise ValueError("Missing benchmark window for router events")
-                times, active, events = router_steps(path, metadata, bounds, duration)
+                times, active, events = router_steps(path, log_path, metadata, bounds, duration)
             else:
                 times, active, events = [0.0, duration], [device_count], []
-                # The revised ChatAlpaca Serverful archive predates the client
-                # timing file. Usagi timestamps bound an interior replay window.
-                if bounds is None and device_count == 4 and cache_covered and key in server_windows:
-                    first, last = (server_windows[key][name] for name in ("first", "last"))
-                    if np.isfinite(first) and np.isfinite(last) and 0 < last - first <= duration + 0.001:
-                        # Allow one normal GPU sampling interval at the edges.
-                        bounds = first + 1.5, last - 1.5, first, last
-                        record["gpu_window_source"] = "Usagi request lifetime"
             active_seconds = float(np.dot(np.diff(times), active))
             record.update(
                 mean_active_instances=active_seconds / duration, active_instance_seconds=active_seconds,
@@ -942,13 +971,17 @@ def collect_metrics(root_dir, summary, gpu_samples, servers, scheduled_runs):
             event_rows.extend((*key, *event) for event in events)
         except (OSError, ValueError, KeyError, IndexError) as error:
             print(f"Warning: {strategy}/{run}: {error}")
-        if bounds is not None:
-            record["gpu_window_s"] = bounds[3] - bounds[2]
-            devices = gpu_run_means(gpu_groups.get(key, pd.DataFrame()), bounds)
+        try:
+            window = usagi_window(server_groups.get(key, pd.DataFrame()), expected, device_count)
+            record["gpu_window_source"] = "Usagi request lifetime"
+            record["gpu_window_s"] = window[1] - window[0]
+            devices = gpu_run_means(gpu_groups.get(key, pd.DataFrame()), window, f"{strategy}/{run}")
             record["gpu_devices_covered"] = len(devices)
             if len(devices) != device_count:
                 print(f"Warning: {strategy}/{run}: GPU coverage {len(devices)}/{device_count}")
             gpu_rows.extend({**dict(zip(RUN_KEYS, key)), **device} for device in devices)
+        except ValueError as error:
+            print(f"Warning: {strategy}/{run}: {error}")
         run_rows.append(record)
 
     runs = pd.DataFrame(run_rows).merge(scheduled_runs, on=RUN_KEYS, validate="one_to_one")
@@ -986,7 +1019,7 @@ def write_scaling_outputs(runs, gpu_runs, events, timelines, request_groups, out
                            f"{metric}={mean:.3f} (n=1)" if n else f"{metric}=N/A")
         print(f"{row['Strategy']}: {', '.join(entries)}")
     if not gpu_agg.empty:
-        print("\nGPU utilization in the guaranteed replay interval (mean / sample SD / n)")
+        print("\nGPU utilization in the Usagi request interval (mean / sample SD / n)")
         print(gpu_agg[["Strategy", "GPU_ID", "GPU_mean", "GPU_std", "GPU_count"]].to_string(index=False))
 
     if "Experiment" not in runs:

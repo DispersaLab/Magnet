@@ -81,7 +81,7 @@ run_experiment() {
     local GPU_PID_1=$!
 
     echo "[$EXP_ID] Starting magnet on ${ROUTER}..."
-    srun --nodes=1 --ntasks=1 -w ${ROUTER} --output="${RES_DIR}/router.out" --error="${RES_DIR}/router.err" \
+    srun --nodes=1 --ntasks=1 -w ${ROUTER} --error="${RES_DIR}/router.err" \
       --environment=${EXP_DIR}/docker/magnet.toml \
       magnet-bin \
         --config "${CONFIG_OUT}" \

@@ -54,12 +54,6 @@ run_experiment() {
     local ROUTER_PORT=8080
     local ROUTER_URL="http://${ROUTER_IP}:${ROUTER_PORT}/api"
 
-    # The resolved YAML retains its defaults when CLI thresholds override them.
-    jq -n --arg id "$EXP_ID" --argjson up "$SCALE_UP" --argjson down "$SCALE_DOWN" '
-        {experiment: $id, serving_devices: 4, initial_active: 1, scaling_enabled: true,
-         scale_up_threshold: $up, scale_down_ratio: $down, scale_down_absolute: ($up * $down)}
-    ' > "${RES_DIR}/run.json" || return 1
-
     # ── Prepare magnet config (with the scaling block) ────────────────
     echo "[$EXP_ID] Preparing magnet config..."
     srun --nodes=1 --ntasks=1 -w ${ROUTER} \
@@ -125,7 +119,7 @@ run_experiment() {
     # block in the config (initial_active: 1) starts with only 1 active and
     # scales up to 4 based on active in-flight tokens. ─────────────────────────
     echo "[$EXP_ID] Starting magnet on ${ROUTER} (serverless: 1 -> 4)..."
-    srun --nodes=1 --ntasks=1 -w ${ROUTER} --output="${RES_DIR}/router.out" --error="${RES_DIR}/router.err" \
+    srun --nodes=1 --ntasks=1 -w ${ROUTER} --error="${RES_DIR}/router.err" \
       --environment=${EXP_DIR}/docker/magnet.toml \
       magnet-bin \
         --config "${CONFIG_OUT}" \

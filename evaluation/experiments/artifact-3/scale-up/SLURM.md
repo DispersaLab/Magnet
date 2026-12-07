@@ -75,7 +75,7 @@ sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet.sh
 For the auto-scaling configuration (4 servers with scaling enabled + scheduler + client, 6 nodes):
 
 ```bash
-sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet_scaling.sh
+sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet_scaling_u200.sh
 ```
 
 To submit all configurations at once:

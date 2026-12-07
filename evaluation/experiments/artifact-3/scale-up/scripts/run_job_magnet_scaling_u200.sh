@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=magnet-scaling
+#SBATCH --job-name=magnet-scaling-u200
 #SBATCH --nodes=6
 #SBATCH --ntasks=6
 #SBATCH --ntasks-per-node=1
@@ -8,8 +8,8 @@
 #SBATCH --time=00:35:00
 #SBATCH --account=a-g200
 #SBATCH --partition=normal
-#SBATCH --output=logs/magnet_scaling_%j.out
-#SBATCH --error=logs/magnet_scaling_%j.err
+#SBATCH --output=logs/magnet_scaling_u200_%j.out
+#SBATCH --error=logs/magnet_scaling_u200_%j.err
 
 EXP_DIR="${SLURM_SUBMIT_DIR}"
 MAGNET_ROOT="$(cd "${EXP_DIR}/../../../../" && pwd)"
@@ -33,7 +33,7 @@ run_experiment() {
     local ROUTER=$6
     local LOAD_PENALTY=$7
 
-    local EXP_ID="magnet_scaling"
+    local EXP_ID="magnet_scaling_u200"
     local SCALE_UP=200000
     local SCALE_DOWN=0.2
     local LOG_SUFFIX="${SLURM_JOB_ID}_${EXP_ID}"
@@ -53,12 +53,6 @@ run_experiment() {
     local SERVER_PORT=8000
     local ROUTER_PORT=8080
     local ROUTER_URL="http://${ROUTER_IP}:${ROUTER_PORT}/api"
-
-    # The resolved YAML retains its defaults when CLI thresholds override them.
-    jq -n --arg id "$EXP_ID" --argjson up "$SCALE_UP" --argjson down "$SCALE_DOWN" '
-        {experiment: $id, serving_devices: 4, initial_active: 1, scaling_enabled: true,
-         scale_up_threshold: $up, scale_down_ratio: $down, scale_down_absolute: ($up * $down)}
-    ' > "${RES_DIR}/run.json" || return 1
 
     # ── Prepare magnet config (with the scaling block) ────────────────
     echo "[$EXP_ID] Preparing magnet config..."
@@ -125,7 +119,7 @@ run_experiment() {
     # block in the config (initial_active: 1) starts with only 1 active and
     # scales up to 4 based on active in-flight tokens. ─────────────────────────
     echo "[$EXP_ID] Starting magnet on ${ROUTER} (serverless: 1 -> 4)..."
-    srun --nodes=1 --ntasks=1 -w ${ROUTER} --output="${RES_DIR}/router.out" --error="${RES_DIR}/router.err" \
+    srun --nodes=1 --ntasks=1 -w ${ROUTER} --error="${RES_DIR}/router.err" \
       --environment=${EXP_DIR}/docker/magnet.toml \
       magnet-bin \
         --config "${CONFIG_OUT}" \
@@ -133,6 +127,8 @@ run_experiment() {
         --backend "http://${IP_2}:${SERVER_PORT}" \
         --backend "http://${IP_3}:${SERVER_PORT}" \
         --backend "http://${IP_4}:${SERVER_PORT}" \
+        --scale-up-threshold "${SCALE_UP}" \
+        --scale-down-threshold "${SCALE_DOWN}" \
         --push-endpoint "/api/push" &
     local ROUTER_PID=$!
 
@@ -219,5 +215,5 @@ run_experiment ${NODES[0]} ${NODES[1]} ${NODES[2]} ${NODES[3]} ${NODES[4]} ${NOD
 
 echo "=========================================="
 echo "Experiment completed!"
-echo "Check results in: results/magnet_scaling/job_${SLURM_JOB_ID}/"
+echo "Check results in: results/magnet_scaling_u200/job_${SLURM_JOB_ID}/"
 echo "=========================================="

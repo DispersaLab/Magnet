@@ -12,7 +12,7 @@ submit "$dir/comparison-mooncake"   scripts/run_job_magnet.sh
 submit "$dir/lambda"                scripts/run_job_magnet.sh
 submit "$dir/scale-up"              scripts/run_job_magnet_single.sh
 submit "$dir/scale-up"              scripts/run_job_magnet.sh
-submit "$dir/scale-up"              scripts/run_job_magnet_scaling.sh
+submit "$dir/scale-up"              scripts/run_job_magnet_scaling_u200.sh
 submit "$dir/ablation"              scripts/run_job_magnet_hybrid_precise.sh
 submit "$dir/ablation"              scripts/run_job_magnet_hybrid_ll.sh
 submit "$dir/ablation"              scripts/run_job_magnet_only_push_ll.sh

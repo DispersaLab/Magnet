@@ -41,30 +41,37 @@ def apply_publication_style():
 
 # --- DATA LOADING & PROCESSING ---
 
+def iter_runs(root_dir):
+    for strategy in os.listdir(root_dir):
+        strategy_path = os.path.join(root_dir, strategy)
+        if not os.path.isdir(strategy_path):
+            continue
+        if strategy.startswith("job_"):
+            yield os.path.basename(os.path.normpath(root_dir)), strategy, strategy_path
+            continue
+        for run in os.listdir(strategy_path):
+            run_path = os.path.join(strategy_path, run)
+            if os.path.isdir(run_path):
+                yield strategy, run, run_path
+
+
 def load_all_results(root_dir):
     dataframes = []
     if not os.path.isdir(root_dir):
         raise NotADirectoryError(f"Directory {root_dir} not found.")
 
-    for strategy in os.listdir(root_dir):
-        strat_path = os.path.join(root_dir, strategy)
-        if not os.path.isdir(strat_path): continue
-
-        for run_job in os.listdir(strat_path):
-            run_path = os.path.join(strat_path, run_job)
-            if not os.path.isdir(run_path): continue
-
-            csv_files = glob.glob(os.path.join(run_path, "window_*.csv"))
-            for csv_file in csv_files:
-                try:
-                    df = pd.read_csv(csv_file)
-                    w_id = int(os.path.basename(csv_file).replace("window_", "").replace(".csv", ""))
-                    df['window_id'] = w_id
-                    df['Strategy'] = strategy
-                    df['Run'] = run_job
-                    dataframes.append(df)
-                except Exception as e:
-                    print(f"Warning: Could not load {csv_file}: {e}")
+    for strategy, run_job, run_path in iter_runs(root_dir):
+        csv_files = glob.glob(os.path.join(run_path, "window_*.csv"))
+        for csv_file in csv_files:
+            try:
+                df = pd.read_csv(csv_file)
+                w_id = int(os.path.basename(csv_file).replace("window_", "").replace(".csv", ""))
+                df['window_id'] = w_id
+                df['Strategy'] = strategy
+                df['Run'] = run_job
+                dataframes.append(df)
+            except Exception as e:
+                print(f"Warning: Could not load {csv_file}: {e}")
     if not dataframes:
         raise ValueError(f"No window_*.csv files found in {root_dir}.")
     return pd.concat(dataframes, ignore_index=True)
@@ -172,57 +179,146 @@ def load_metrics_for_lbr(root_dir):
       CachedTokens, CachePromptTokens, CacheRequests.
     """
     records = []
-    for strategy in os.listdir(root_dir):
-        strat_path = os.path.join(root_dir, strategy)
-        if not os.path.isdir(strat_path):
-            continue
-        for run_job in os.listdir(strat_path):
-            run_path = os.path.join(strat_path, run_job)
-            if not os.path.isdir(run_path):
+    for strategy, run_job, run_path in iter_runs(root_dir):
+        for server_id in range(1, 5):
+            metrics_dir = os.path.join(run_path, f"metrics_{server_id}")
+            if not os.path.isdir(metrics_dir):
                 continue
-            for server_id in range(1, 5):
-                metrics_dir = os.path.join(run_path, f"metrics_{server_id}")
-                if not os.path.isdir(metrics_dir):
-                    continue
-                total_rows = 0
-                prompt_tokens = 0
-                completion_tokens = 0
-                cached_tokens = cache_prompt_tokens = cache_requests = 0
-                for csv_file in glob.glob(os.path.join(metrics_dir, "*.csv")):
-                    try:
-                        df = pd.read_csv(csv_file)
-                        total_rows += len(df)
-                        if 'prompt_tokens' in df.columns:
-                            prompt_tokens += df['prompt_tokens'].sum()
-                        if 'completion_tokens' in df.columns:
-                            completion_tokens += df['completion_tokens'].sum()
-                        if {'prompt_tokens', 'completion_tokens', 'cached_tokens'}.issubset(df.columns):
-                            prompt = pd.to_numeric(df['prompt_tokens'], errors='coerce')
-                            completion = pd.to_numeric(df['completion_tokens'], errors='coerce')
+            total_rows = 0
+            prompt_tokens = 0
+            completion_tokens = 0
+            cached_tokens = cache_prompt_tokens = cache_requests = 0
+            first_arrival, last_completion = np.inf, -np.inf
+            workload_requests = timed_requests = 0
+            for csv_file in glob.glob(os.path.join(metrics_dir, "*.csv")):
+                try:
+                    df = pd.read_csv(csv_file)
+                    total_rows += len(df)
+                    if 'prompt_tokens' in df.columns:
+                        prompt_tokens += df['prompt_tokens'].sum()
+                    if 'completion_tokens' in df.columns:
+                        completion_tokens += df['completion_tokens'].sum()
+                    if {'prompt_tokens', 'completion_tokens'}.issubset(df.columns):
+                        prompt = pd.to_numeric(df['prompt_tokens'], errors='coerce')
+                        completion = pd.to_numeric(df['completion_tokens'], errors='coerce')
+                        probe = prompt.eq(2) & completion.eq(1)
+                        workload_requests += int((~probe).sum())
+                        if 'cached_tokens' in df:
                             cached = pd.to_numeric(df['cached_tokens'], errors='coerce')
-                            probe = prompt.eq(2) & completion.eq(1)
                             valid = ~probe & prompt.gt(0) & cached.ge(0) & cached.le(prompt)
                             cached_tokens += cached[valid].sum()
                             cache_prompt_tokens += prompt[valid].sum()
                             cache_requests += valid.sum()
-                    except Exception as e:
-                        print(f"Warning: Could not load {csv_file}: {e}")
-                if total_rows > 0:
-                    records.append({
-                        'Strategy': strategy,
-                        'Run': run_job,
-                        'Server': server_id,
-                        'RequestCount': total_rows,
-                        'PromptTokens': prompt_tokens,
-                        'CompletionTokens': completion_tokens,
-                        'CachedTokens': cached_tokens,
-                        'CachePromptTokens': cache_prompt_tokens,
-                        'CacheRequests': cache_requests,
-                    })
+                        if {'timestamp', 'e2e_latency'}.issubset(df.columns):
+                            arrival = pd.to_numeric(df['timestamp'], errors='coerce')
+                            elapsed = pd.to_numeric(df['e2e_latency'], errors='coerce')
+                            finish = arrival + elapsed
+                            valid_times = ~probe & arrival.gt(0) & elapsed.ge(0) & np.isfinite(finish)
+                            if valid_times.any():
+                                first_arrival = min(first_arrival, arrival[valid_times].min())
+                                last_completion = max(last_completion, finish[valid_times].max())
+                                timed_requests += int(valid_times.sum())
+                except Exception as e:
+                    print(f"Warning: Could not load {csv_file}: {e}")
+            if total_rows > 0:
+                records.append({
+                    'Strategy': strategy,
+                    'Run': run_job,
+                    'Server': server_id,
+                    'RequestCount': total_rows,
+                    'PromptTokens': prompt_tokens,
+                    'CompletionTokens': completion_tokens,
+                    'CachedTokens': cached_tokens,
+                    'CachePromptTokens': cache_prompt_tokens,
+                    'CacheRequests': cache_requests,
+                    'FirstArrival': first_arrival,
+                    'LastCompletion': last_completion,
+                    'WorkloadRequests': workload_requests,
+                    'TimedRequests': timed_requests,
+                })
     if not records:
         print("Warning: No metrics_N/ directories with CSV data found.")
         return pd.DataFrame()
     return pd.DataFrame(records)
+
+
+def gpu_run_means(run_path, window, run_label):
+    first, last = window
+    result = []
+    for server in range(1, 5):
+        for device in range(4):
+            name = f"{server}_{device}"
+            path = os.path.join(run_path, f"gpu_metrics_{name}.csv")
+            if not os.path.isfile(path):
+                continue
+            try:
+                samples = pd.read_csv(path, usecols=["time", "GPU"]).apply(pd.to_numeric, errors="coerce")
+            except (OSError, ValueError) as error:
+                print(f"Warning: {run_label}: {error}")
+                continue
+            samples = samples.loc[np.isfinite(samples).all(axis=1)]
+            epoch = samples["time"].to_numpy() / 1e9
+            gaps = np.diff(epoch)
+            within = (epoch[:-1] < last) & (epoch[1:] > first)
+            selected = samples.loc[(epoch >= first) & (epoch <= last), "GPU"]
+            if (selected.empty or epoch[0] > first + 1.5 or epoch[-1] < last - 1.5
+                    or (gaps <= 0).any() or (gaps[within] > 3).any()):
+                print(f"Warning: {run_label}: GPU {name} does not cover the Usagi interval")
+                continue
+            result.append({"GPU": name, "Utilization": selected.mean()})
+    return result
+
+
+def aggregate_gpu_metrics(summary, servers, run_paths):
+    server_groups = dict(tuple(servers.groupby(["Strategy", "Run"]))) if not servers.empty else {}
+    records = []
+    for (strategy, run), windows in summary.groupby(["Strategy", "Run"]):
+        run_path = run_paths[strategy, run]
+        if not glob.glob(os.path.join(run_path, "gpu_metrics_*.csv")):
+            continue
+        run_label = f"{strategy}/{run}"
+        metrics = server_groups.get((strategy, run), pd.DataFrame())
+        if len(metrics) != 4 or windows["window_id"].tolist() != [0]:
+            print(f"Warning: {run_label}: GPU coverage needs four Usagi backends and one workload window")
+            continue
+        expected = windows["Successful Requests"].iat[0]
+        valid = metrics["TimedRequests"].sum()
+        first, last = metrics["FirstArrival"].min(), metrics["LastCompletion"].max()
+        if (valid != expected or valid != metrics["WorkloadRequests"].sum()
+                or not np.isfinite(first) or not np.isfinite(last) or first >= last):
+            print(f"Warning: {run_label}: invalid Usagi interval ({valid}/{expected} benchmark requests timed)")
+            continue
+        devices = gpu_run_means(run_path, (first, last), run_label)
+        if len(devices) != 16:
+            print(f"Warning: {run_label}: GPU coverage {len(devices)}/16")
+        records.extend({"Strategy": strategy, **device} for device in devices)
+    if not records:
+        return pd.DataFrame()
+    return (pd.DataFrame(records).groupby(["Strategy", "GPU"])["Utilization"]
+            .agg(["mean", "std", "count"]).reset_index())
+
+
+def plot_gpu_utilization(gpu_stats, color_map, output_prefix):
+    gpu_ids = sorted(gpu_stats["GPU"].unique())
+    strategies = sorted(gpu_stats["Strategy"].unique())
+    fig, ax = plt.subplots(figsize=(6.0, 2.4))
+    x = np.arange(len(gpu_ids))
+    width = 0.8 / len(strategies)
+    for i, strategy in enumerate(strategies):
+        device = gpu_stats[gpu_stats["Strategy"] == strategy].set_index("GPU").reindex(gpu_ids)
+        pos = x + (i - (len(strategies) - 1) / 2) * width
+        ax.bar(pos, device["mean"], width, label=strategy, color=color_map[strategy])
+        measured = device["std"].notna().to_numpy()
+        ax.errorbar(pos[measured], device["mean"][measured], yerr=device["std"][measured],
+                    fmt="none", ecolor="black", capsize=2)
+    ax.set_xticks(x, [gpu_id.replace("_", "/") for gpu_id in gpu_ids])
+    ax.set_xlabel("Backend / GPU")
+    ax.set_ylabel("GPU utilization (%)")
+    ax.set_ylim(0, 100)
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(f"{output_prefix}_gpu_aggregates.pdf", bbox_inches="tight")
+    plt.close(fig)
 
 
 def compute_lbr(lbr_data):
@@ -337,6 +433,7 @@ def plot_load_ratio(lbr_df, color_map, output_path):
 def analyze_directory(root_dir, output_prefix="comparison"):
     print(f"Loading and processing data from {root_dir}...")
     df_raw = prepare_data(load_all_results(root_dir))
+    run_paths = {(strategy, run): path for strategy, run, path in iter_runs(root_dir)}
     df_agg = aggregate_across_runs(df_raw).sort_values(['Strategy', 'window_id'])
     strategies = sorted(df_agg['Strategy'].unique())
     
@@ -347,6 +444,9 @@ def analyze_directory(root_dir, output_prefix="comparison"):
 
     print("Loading per-server metrics for LIR...")
     lbr_data = load_metrics_for_lbr(root_dir)
+    gpu_stats = aggregate_gpu_metrics(df_raw, lbr_data, run_paths)
+    if not gpu_stats.empty:
+        plot_gpu_utilization(gpu_stats, color_map, output_prefix)
     lbr_df = compute_lbr(lbr_data) if not lbr_data.empty else pd.DataFrame()
     cache_totals = {}
     if not lbr_data.empty:
@@ -543,7 +643,7 @@ def analyze_directory(root_dir, output_prefix="comparison"):
     for (strategy, run), windows in df_raw.groupby(['Strategy', 'Run']):
         metrics = {}
         if windows['window_id'].tolist() == [0]:
-            path = os.path.join(root_dir, strategy, run, "window_0.json")
+            path = os.path.join(run_paths[strategy, run], "window_0.json")
             try:
                 with open(path) as f:
                     b = json.load(f)['benchmarks'][0]
@@ -560,6 +660,8 @@ def analyze_directory(root_dir, output_prefix="comparison"):
                 pass
         scheduled_runs.append({'Strategy': strategy, 'Run': run, **metrics})
     print_scheduled_summary(pd.DataFrame(scheduled_runs))
+    print("\nGPU utilization in the Usagi request interval (mean / sample SD / n)")
+    print("N/A" if gpu_stats.empty else gpu_stats.to_string(index=False, float_format="{:.2f}".format))
 
 
 def scheduled_run_metrics(requests, n_success, ttft_count):
@@ -612,7 +714,7 @@ def print_scheduled_summary(runs):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("root_dir", help="Directory containing strategy subfolders")
+    parser.add_argument("root_dir", help="Directory containing strategy subfolders or job directories")
     parser.add_argument("--output", default="comparison", help="Output filename prefix")
     args = parser.parse_args()
     apply_publication_style()
