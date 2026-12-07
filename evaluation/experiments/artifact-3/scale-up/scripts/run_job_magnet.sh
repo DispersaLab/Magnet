@@ -39,7 +39,6 @@ run_experiment() {
     local CONFIG_OUT="${RES_DIR}/magnet-config.yaml"
     mkdir -p "${EXP_DIR}/results/${EXP_ID}" && mkdir "${RES_DIR}" || return 1
     mkdir -p "${RES_DIR}/metrics_1" "${RES_DIR}/metrics_2" "${RES_DIR}/metrics_3" "${RES_DIR}/metrics_4" || return 1
-    printf '1\n' > "${RES_DIR}/launcher-exit-code" || return 1
 
     echo "[$EXP_ID] Setup: Servers=[$S1, $S2, $S3, $S4], Client=$CLIENT, Router=$ROUTER, Load Penalty=$LOAD_PENALTY"
 
@@ -200,7 +199,6 @@ run_experiment() {
     echo "[$EXP_ID] Stopping services..."
     kill $ROUTER_PID $PID_1 $PID_2 $PID_3 $PID_4 $GPU_PID_1 $GPU_PID_2 $GPU_PID_3 $GPU_PID_4 2>/dev/null
     wait $ROUTER_PID $PID_1 $PID_2 $PID_3 $PID_4 $GPU_PID_1 $GPU_PID_2 $GPU_PID_3 $GPU_PID_4 2>/dev/null
-    printf '%s\n' "$BENCHMARK_STATUS" > "${RES_DIR}/launcher-exit-code" || return 1
     return "$BENCHMARK_STATUS"
 }
 

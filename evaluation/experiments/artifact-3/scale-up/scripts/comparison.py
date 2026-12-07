@@ -791,7 +791,7 @@ def completed_run(path):
     status = path / "launcher-exit-code"
     if status.is_file():
         return status.read_text().strip() == "0"
-    return not (path / "run.json").exists()
+    return (path / "summary.csv").is_file()
 
 
 def replay_bounds(path, duration_s):
