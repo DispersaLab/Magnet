@@ -8,6 +8,12 @@ import os
 import glob
 import argparse
 
+import json
+import re
+from pathlib import Path
+
+from matplotlib.backends.backend_pdf import PdfPages
+
 # --- STYLE CONFIGURATION ---
 COLORBLIND_COLORS = [
     '#0072b2', '#d55e00', '#009e73', '#e69f00', 
@@ -52,7 +58,7 @@ def load_all_results(root_dir):
 
         for run_job in os.listdir(strat_path):
             run_path = os.path.join(strat_path, run_job)
-            if not os.path.isdir(run_path): continue
+            if not os.path.isdir(run_path) or not completed_run(run_path): continue
 
             # Load summary.csv
             summary_file = os.path.join(run_path, "summary.csv")
@@ -103,7 +109,7 @@ def load_requests_data(root_dir):
             continue
         for run_job in os.listdir(strat_path):
             run_path = os.path.join(strat_path, run_job)
-            if not os.path.isdir(run_path):
+            if not os.path.isdir(run_path) or not completed_run(run_path):
                 continue
             req_file = os.path.join(run_path, "requests.csv")
             if os.path.isfile(req_file):
@@ -153,11 +159,7 @@ def plot_ecdf_combined(requests_df, color_map, output_path):
 
 
 def load_metrics_for_lbr(root_dir):
-    """For each server instance (metrics_N/ subdir) aggregate requests and tokens.
-
-    Returns a DataFrame with columns:
-      Strategy, Run, Server, RequestCount, PromptTokens, CompletionTokens.
-    """
+    """Aggregate requests, prompt/completion tokens and cache coverage per server."""
     records = []
     for strategy in os.listdir(root_dir):
         strat_path = os.path.join(root_dir, strategy)
@@ -165,7 +167,7 @@ def load_metrics_for_lbr(root_dir):
             continue
         for run_job in os.listdir(strat_path):
             run_path = os.path.join(strat_path, run_job)
-            if not os.path.isdir(run_path):
+            if not os.path.isdir(run_path) or not completed_run(run_path):
                 continue
             for server_id in range(1, 5):
                 metrics_dir = os.path.join(run_path, f"metrics_{server_id}")
@@ -174,6 +176,9 @@ def load_metrics_for_lbr(root_dir):
                 total_rows = 0
                 prompt_tokens = 0
                 completion_tokens = 0
+                cached_tokens = cache_prompt_tokens = cache_requests = 0
+                first_arrival = np.inf
+                last_completion_bound = -np.inf
                 for csv_file in glob.glob(os.path.join(metrics_dir, "*.csv")):
                     try:
                         df = pd.read_csv(csv_file)
@@ -182,6 +187,21 @@ def load_metrics_for_lbr(root_dir):
                             prompt_tokens += df['prompt_tokens'].sum()
                         if 'completion_tokens' in df.columns:
                             completion_tokens += df['completion_tokens'].sum()
+                        if {'timestamp', 'e2e_latency'}.issubset(df.columns):
+                            arrival = pd.to_numeric(df['timestamp'], errors='coerce')
+                            elapsed = pd.to_numeric(df['e2e_latency'], errors='coerce')
+                            if arrival.notna().any():
+                                first_arrival = min(first_arrival, arrival.min())
+                            completion = arrival + elapsed.where(elapsed.ge(0))
+                            if completion.notna().any():
+                                last_completion_bound = max(last_completion_bound, completion.max())
+                        if {'prompt_tokens', 'cached_tokens'}.issubset(df.columns):
+                            prompt = pd.to_numeric(df['prompt_tokens'], errors='coerce')
+                            cached = pd.to_numeric(df['cached_tokens'], errors='coerce')
+                            valid = prompt.gt(0) & cached.ge(0) & cached.le(prompt)
+                            cached_tokens += cached[valid].sum()
+                            cache_prompt_tokens += prompt[valid].sum()
+                            cache_requests += valid.sum()
                     except Exception as e:
                         print(f"Warning: Could not load {csv_file}: {e}")
                 if total_rows > 0:
@@ -192,6 +212,11 @@ def load_metrics_for_lbr(root_dir):
                         'RequestCount': total_rows,
                         'PromptTokens': prompt_tokens,
                         'CompletionTokens': completion_tokens,
+                        'CachedTokens': cached_tokens,
+                        'CachePromptTokens': cache_prompt_tokens,
+                        'CacheRequests': cache_requests,
+                        'FirstArrival': first_arrival,
+                        'LastCompletionBound': last_completion_bound,
                     })
     if not records:
         print("Warning: No metrics_N/ directories with CSV data found.")
@@ -322,7 +347,7 @@ def load_metrics_timeline(root_dir, max_servers=4):
             continue
         for run_job in os.listdir(strat_path):
             run_path = os.path.join(strat_path, run_job)
-            if not os.path.isdir(run_path):
+            if not os.path.isdir(run_path) or not completed_run(run_path):
                 continue
             for server_id in range(1, max_servers + 1):
                 metrics_dir = os.path.join(run_path, f"metrics_{server_id}")
@@ -348,7 +373,7 @@ def load_metrics_timeline(root_dir, max_servers=4):
     return df_all
 
 
-def plot_instance_timeline(timeline_df, strategies, runs_by_strategy, color_map, output_prefix,
+def plot_instance_timeline(timeline_df, strategies, runs_by_strategy, output_prefix,
                            bin_s=10):
     """For each run index, create a timeline plot with one subplot per strategy.
 
@@ -403,35 +428,6 @@ def plot_instance_timeline(timeline_df, strategies, runs_by_strategy, color_map,
                 ax.plot(bin_centers, rate_masked, ls=':', color=col,
                         lw=1.0, label=f"S{srv} req/s")
 
-                # Spawn marker + shutdown/restart detection
-                nonzero = np.where(rate > 0)[0]
-                if len(nonzero) == 0:
-                    continue
-                first_active = nonzero[0]
-                last_active  = nonzero[-1]
-                ax.plot(bin_centers[first_active], 0, marker='v', markersize=4,
-                        color=col, markeredgecolor='black',
-                        markeredgewidth=0.5, zorder=5, linestyle='None')
-
-                # Detect shutdown/restart events between first and last active bin
-                active_set = set(nonzero)
-                in_gap = False
-                for k in range(first_active, last_active + 1):
-                    if k in active_set:
-                        if in_gap:
-                            # Restart marker
-                            ax.plot(bin_centers[k], 0, marker='v', markersize=4,
-                                    color=col, markeredgecolor='black',
-                                    markeredgewidth=0.5, zorder=6, linestyle='None')
-                            in_gap = False
-                    else:
-                        if not in_gap:
-                            # Shutdown marker
-                            ax.plot(bin_centers[k], 0, marker='o', markersize=4,
-                                    color=col, markeredgecolor='black',
-                                    markeredgewidth=0.5, zorder=6, linestyle='None')
-                            in_gap = True
-
                 # Mean latency per bin (secondary axis)
                 lat_vals = []
                 for k in range(len(bins) - 1):
@@ -450,27 +446,14 @@ def plot_instance_timeline(timeline_df, strategies, runs_by_strategy, color_map,
             if row_i == n_strats - 1:
                 ax.set_xlabel("Time (s)", fontsize=6)
 
-            # Collect legend handles from last strategy's axes for shared legend
-            if row_i == n_strats - 1:
-                shared_h1, shared_l1 = ax.get_legend_handles_labels()
-                shared_h2, shared_l2 = ax2.get_legend_handles_labels()
-
-        event_handles = [
-            Line2D([0], [0], marker='v', color='black', lw=0, markersize=4,
-                   markeredgecolor='black', label='Scale-up'),
-            Line2D([0], [0], marker='o', color='black', lw=0, markersize=4,
-                   markeredgecolor='black', label='Scale-down'),
-        ]
-        server_handles = shared_h1 + shared_h2
-        server_labels  = shared_l1 + shared_l2
-        ncol = (len(server_handles) + 1) // 2
-        fig.legend(server_handles, server_labels,
-                   loc='lower center', bbox_to_anchor=(0.5, 0.07),
-                   ncol=ncol, fontsize=6.5, frameon=False)
-        fig.legend(event_handles, ['Scale-up', 'Scale-down'],
-                   loc='lower center', bbox_to_anchor=(0.5, 0.01),
-                   ncol=2, fontsize=6.5, frameon=False)
-        fig.tight_layout(rect=[0, 0.17, 1, 1])
+        legend = {}
+        for ax in fig.axes:
+            handles, labels = ax.get_legend_handles_labels()
+            legend.update(zip(labels, handles))
+        if legend:
+            fig.legend(legend.values(), legend.keys(), loc='lower center',
+                       ncol=(len(legend) + 1) // 2, fontsize=6.5, frameon=False)
+        fig.tight_layout(rect=[0, 0.12, 1, 1])
         out_path = f"{output_prefix}_instance_timeline_run{run_idx + 1}.pdf"
         fig.savefig(out_path, bbox_inches='tight')
         plt.close()
@@ -496,14 +479,14 @@ def analyze_directory(root_dir, output_prefix):
     x_positions = np.arange(len(strategies))
 
     # Aggregate performance metrics across runs: mean ± std(ddof=1) per strategy.
-    # n_total / n_success are constant across runs — take first value.
+    # Sum request counts for the coverage figures in the summary table.
     perf_cols = ['rps', 'tokens_per_s', 'latency_mean_ms', 'ttft_mean_ms', 'tpot_mean_ms']
     summary_agg = df_summary.groupby('Strategy')[perf_cols].agg(['mean', 'std']).reset_index()
     summary_agg.columns = ['Strategy'] + [f'{m}_{s}' for m, s in summary_agg.columns[1:]]
     for col in summary_agg.columns:
         if col.endswith('_std'):
             summary_agg[col] = summary_agg[col].fillna(0.0)
-    const_cols = df_summary.groupby('Strategy')[['n_total', 'n_success']].first().reset_index()
+    const_cols = df_summary.groupby('Strategy')[['n_total', 'n_success']].sum().reset_index()
     summary_agg = summary_agg.merge(const_cols, on='Strategy')
 
     def style_ax(ax, x_pos, x_labels, yl, t, is_bar=True):
@@ -587,16 +570,35 @@ def analyze_directory(root_dir, output_prefix):
     fig.savefig(f'{output_prefix}_latency_ttft_tpot.pdf', bbox_inches='tight')
     plt.close()
 
+    print("Loading requests data for ECDF and scheduled metrics...")
+    requests_df = load_requests_data(root_dir)
+    request_groups = {}
+    if not requests_df.empty:
+        request_groups = dict(tuple(requests_df.groupby(['Strategy', 'Run'])))
+    scheduled_runs = []
+    for (strategy, run), summary in df_summary.groupby(['Strategy', 'Run']):
+        metrics = {}
+        if len(summary) == 1:
+            row = summary.iloc[0]
+            requests = request_groups.get((strategy, run), pd.DataFrame())
+            metrics = scheduled_run_metrics(requests, row['n_total'], row['n_success'])
+        scheduled_runs.append({'Strategy': strategy, 'Run': run, **metrics})
+    scheduled_runs = pd.DataFrame(scheduled_runs)
+    run_metrics, gpu_runs, events, timelines = collect_metrics(
+        root_dir, df_summary, df_gpu, lbr_data, scheduled_runs,
+    )
+    gpu_agg = summarize(gpu_runs, ['Strategy', 'GPU_ID'], ['GPU', 'memUsed', 'memReserved'])
+
     # ---------------------------------------------------------
     # 3. GPU Metrics Processing & Plotting (Grouped Bar Chart)
     # ---------------------------------------------------------
-    if not df_gpu.empty:
+    if not gpu_agg.empty:
         # Filter strategies that have GPU data
-        gpu_strategies = [s for s in strategies if s in df_gpu['Strategy'].unique()]
+        gpu_strategies = [s for s in strategies if s in gpu_agg['Strategy'].unique()]
         gpu_x_positions = np.arange(len(gpu_strategies))
         
         # Find unique GPU IDs (e.g., '0', '1', '2', '3') and sort
-        gpu_ids = sorted(df_gpu['GPU_ID'].unique())
+        gpu_ids = sorted(gpu_agg['GPU_ID'].unique())
         n_gpus = len(gpu_ids)
         
         # Calculate widths for grouped bars
@@ -610,25 +612,19 @@ def analyze_directory(root_dir, output_prefix):
             (axes[2], 'memReserved', 'Memory (MB)', 'Avg Memory Reserved')
         ]
         
-        # Aggregate by calculating the mean per Strategy AND per single GPU
-        gpu_agg = df_gpu.groupby(['Strategy', 'GPU_ID']).mean(numeric_only=True).reset_index()
-        
         for ax, m, yl, t in gpu_metrics_cfg:
             for j, g_id in enumerate(gpu_ids):
                 # Offset to place bars side-by-side (e.g., if there are 4 GPUs, move them left and right of the center)
                 pos = gpu_x_positions + (j - n_gpus/2 + 0.5) * single_bar_width
                 
-                vals = []
-                for strat in gpu_strategies:
-                    mask = (gpu_agg['Strategy'] == strat) & (gpu_agg['GPU_ID'] == g_id)
-                    if mask.any():
-                        vals.append(gpu_agg.loc[mask, m].values[0])
-                    else:
-                        vals.append(0)
-                        
-                # Use COLORBLIND_COLORS to differentiate GPUs in this plot
-                ax.bar(pos, vals, width=single_bar_width, label=f'GPU {g_id}', 
+                device = gpu_agg[gpu_agg['GPU_ID'] == g_id].set_index('Strategy').reindex(gpu_strategies)
+                vals = device[f'{m}_mean'].to_numpy()
+                err = device[f'{m}_std'].to_numpy()
+                ax.bar(pos, vals, width=single_bar_width, label=f'GPU {g_id}',
                        color=COLORBLIND_COLORS[j % len(COLORBLIND_COLORS)])
+                measured = np.isfinite(err)
+                ax.errorbar(pos[measured], vals[measured], yerr=err[measured],
+                            fmt='none', ecolor='black', capsize=2)
                 
             style_ax(ax, gpu_x_positions, gpu_strategies, yl, t)
             ax.set_xticklabels(gpu_strategies, rotation=45, ha='right', fontsize=5)
@@ -642,7 +638,12 @@ def analyze_directory(root_dir, output_prefix):
         fig.savefig(f'{output_prefix}_gpu_aggregates.pdf', bbox_inches='tight')
         plt.close()
     else:
-        print("Warning: No gpu_metrics_*.csv data processed.")
+        fig, ax = plt.subplots(figsize=(7.0, 2.5))
+        ax.axis('off')
+        ax.text(0.5, 0.5, 'No GPU data with a verified benchmark interval',
+                ha='center', va='center', transform=ax.transAxes)
+        fig.savefig(f'{output_prefix}_gpu_aggregates.pdf', bbox_inches='tight')
+        plt.close(fig)
 
     # ---------------------------------------------------------
     # 4. Load Imbalance Ratio — per-run and summary plots
@@ -656,8 +657,6 @@ def analyze_directory(root_dir, output_prefix):
     # ---------------------------------------------------------
     # 5. ECDF plots from requests.csv
     # ---------------------------------------------------------
-    print("Loading requests data for ECDF plots...")
-    requests_df = load_requests_data(root_dir)
     if not requests_df.empty:
         plot_ecdf_combined(requests_df, color_map, f'{output_prefix}_ecdf.pdf')
         print("  -> ECDF plot saved.")
@@ -673,8 +672,7 @@ def analyze_directory(root_dir, output_prefix):
         strat: sorted(df_summary[df_summary['Strategy'] == strat]['Run'].unique())
         for strat in strategies
     }
-    plot_instance_timeline(timeline_df, list(strategies), runs_by_strategy,
-                           color_map, output_prefix)
+    plot_instance_timeline(timeline_df, list(strategies), runs_by_strategy, output_prefix)
 
     # --- PRINT GLOBAL SUMMARIES ---
     print(f"\n{'#'*105}\nTEST SUMMARY METRICS\n{'#'*105}")
@@ -683,12 +681,13 @@ def analyze_directory(root_dir, output_prefix):
     
     # Prepare a dictionary to print the average utilization for each GPU to the screen
     gpu_stats = {}
-    if not df_gpu.empty:
-        agg = df_gpu.groupby(['Strategy', 'GPU_ID']).mean(numeric_only=True).reset_index()
+    if not gpu_agg.empty:
+        agg = gpu_agg
         for strat in agg['Strategy'].unique():
             strat_data = agg[agg['Strategy'] == strat].sort_values('GPU_ID')
             # Create a string like: [75.0%, 82.1%, 80.5%, 79.2%]
-            utils = [f"{row['GPU']:.1f}%" for _, row in strat_data.iterrows()]
+            utils = [f"GPU {row['GPU_ID']}: {row['GPU_mean']:.1f}% (n={row['GPU_count']})"
+                     for _, row in strat_data.iterrows()]
             gpu_stats[strat] = "[" + ", ".join(utils) + "]"
             
     n_runs_per_strat = df_summary.groupby('Strategy').size().to_dict()
@@ -699,7 +698,7 @@ def analyze_directory(root_dir, output_prefix):
         lat_str  = f"{row['latency_mean_ms_mean']:.2f}±{row['latency_mean_ms_std']:.2f}"
         n_tot  = int(row['n_total'])
         n_succ = int(row['n_success'])
-        success_ratio = (n_succ / n_tot * 100) if n_tot > 0 else 0
+        success_ratio = run_metrics.loc[run_metrics['Strategy'] == strat, 'success_pct'].mean()
         n_runs = n_runs_per_strat.get(strat, 1)
         gpu_util_str = gpu_stats.get(strat, "N/A")
         print(f"{strat:<15} | {rps_str:<14} | {ttft_str:<14} | {lat_str:<16} | {success_ratio:>5.2f}% ({n_succ}/{n_tot}) [n={n_runs}] | {gpu_util_str:<25}")
@@ -719,18 +718,8 @@ def analyze_directory(root_dir, output_prefix):
         print()
         # Aggregate LIR table (already printed by plot_load_ratio — skip duplicate)
 
-    request_groups = {}
-    if not requests_df.empty:
-        request_groups = dict(tuple(requests_df.groupby(['Strategy', 'Run'])))
-    scheduled_runs = []
-    for (strategy, run), summary in df_summary.groupby(['Strategy', 'Run']):
-        metrics = {}
-        if len(summary) == 1:
-            row = summary.iloc[0]
-            requests = request_groups.get((strategy, run), pd.DataFrame())
-            metrics = scheduled_run_metrics(requests, row['n_total'], row['n_success'])
-        scheduled_runs.append({'Strategy': strategy, 'Run': run, **metrics})
-    print_scheduled_summary(pd.DataFrame(scheduled_runs))
+    print_scheduled_summary(scheduled_runs)
+    write_scaling_outputs(run_metrics, gpu_runs, events, timelines, request_groups, output_prefix)
 
 
 def scheduled_run_metrics(requests, n_total, n_success):
@@ -778,6 +767,285 @@ def print_scheduled_summary(runs):
         print(f"{row[0]:<{widths[0]}} | " + " | ".join(
             f"{value:>{width}}" for value, width in zip(row[1:], widths[1:])
         ))
+
+
+# --- SCALING AND BENCHMARK GPU METRICS ---
+
+GPU_METRICS = ["GPU", "memUsed", "memReserved"]
+RUN_KEYS = ["Strategy", "Run"]
+SENSITIVITY_ORDER = {
+    "magnet_scaling_u100": "U100",
+    "magnet_scaling": "Original",
+    "magnet_scaling_u400": "U400",
+    "magnet_scaling_d20": "D20",
+    "magnet_scaling_d80": "D80",
+}
+FIXED_COUNTS = {"Serverful": 4, "Magnet": 4, "magnet_fixed": 4, "magnet_lp_0.01": 4,
+                "fixed_pool": 4, "Single Instance": 1, "magnet_single": 1, "single": 1}
+INIT = re.compile(r"AppState initialized: (\d+) total backends, (\d+) initially active, scaling=(true|false)")
+EVENT = re.compile(r"^\[(\S+).*?Scaling (UP|DOWN): (\d+) -> (\d+) active backends")
+
+
+def completed_run(path):
+    path = Path(path)
+    status = path / "launcher-exit-code"
+    if status.is_file():
+        return status.read_text().strip() == "0"
+    return not (path / "run.json").exists()
+
+
+def replay_bounds(path, duration_s):
+    # The unchanged load generator reports monotonic elapsed time to 1 ms.
+    # Its actual replay start lies between client launch and client exit minus
+    # elapsed time. The intersection excludes setup and teardown for any t0.
+    window = pd.read_csv(path / "benchmark-window.csv").iloc[0]
+    launch = float(window["client_start_epoch_s"])
+    finish = float(window["client_end_epoch_s"])
+    latest_start = finish - duration_s + 0.001
+    earliest_end = launch + duration_s - 0.001
+    if not launch <= latest_start < earliest_end <= finish:
+        raise ValueError("Invalid benchmark window or empty guaranteed replay interval")
+    return launch, finish, latest_start, earliest_end
+
+
+def router_steps(path, metadata, bounds, duration_s):
+    """Read routing state transitions in logged order and validate final state."""
+    launch, finish, latest_start, _ = bounds
+    start = (launch + latest_start) / 2
+    count = metadata["initial_active"]
+    times, active, events = [0.0], [count], []
+    initialization = []
+    previous_time = -np.inf
+    previous_transition = None
+
+    with (path / "router.err").open() as log:
+        for line in log:
+            if match := INIT.search(line):
+                total, initial, enabled = match.groups()
+                initialization.append((int(total), int(initial), enabled == "true"))
+            if "Scaling UP:" not in line and "Scaling DOWN:" not in line:
+                continue
+            match = EVENT.search(line)
+            if match is None:
+                raise ValueError("Malformed scaling event")
+            timestamp, direction, before, after = match.groups()
+            epoch = pd.Timestamp(timestamp).timestamp()
+            before, after = int(before), int(after)
+            if not np.floor(launch) <= epoch <= finish or epoch < previous_time:
+                raise ValueError("Scaling event outside the benchmark or out of order")
+            if not 1 <= after <= metadata["serving_devices"] or after - before != (1 if direction == "UP" else -1):
+                raise ValueError("Invalid scaling transition")
+            transition = (direction, before, after)
+            if before != count:
+                if after == count and transition == previous_transition:
+                    continue
+                raise ValueError("Discontinuous active-instance sequence")
+            previous_time, previous_transition, count = epoch, transition, after
+            offset = float(np.clip(epoch - start, 0, duration_s))
+            times.append(offset)
+            active.append(count)
+            events.append((timestamp, offset, direction, before, after))
+
+    expected = (metadata["serving_devices"], metadata["initial_active"], metadata["scaling_enabled"])
+    final_count = json.loads((path / "magnet-metrics.json").read_text())["active_instances"]
+    if initialization != [expected] or count != final_count:
+        raise ValueError("Router log disagrees with initial configuration or final /metrics")
+    times.append(duration_s)
+    return times, active, events
+
+
+def gpu_run_means(samples, bounds):
+    if samples.empty:
+        return []
+    launch, finish, latest_start, earliest_end = bounds
+    result = []
+    for device, gpu in samples.groupby("GPU_ID"):
+        gpu = gpu[["time", *GPU_METRICS]].apply(pd.to_numeric, errors="coerce").dropna()
+        epoch = gpu["time"].to_numpy() / 1e9
+        if not len(epoch) or epoch[0] > launch or epoch[-1] < finish:
+            continue
+        gaps = np.diff(epoch)
+        within_envelope = (epoch[:-1] < finish) & (epoch[1:] > launch)
+        if (gaps <= 0).any() or (gaps[within_envelope] > 3).any():
+            continue
+        selected = gpu.loc[(epoch >= latest_start) & (epoch <= earliest_end), GPU_METRICS]
+        if not selected.empty:
+            result.append({"GPU_ID": device, "Samples": len(selected), **selected.mean().to_dict()})
+    return result
+
+
+def collect_metrics(root_dir, summary, gpu_samples, servers, scheduled_runs):
+    root = Path(root_dir)
+    gpu_groups = dict(tuple(gpu_samples.groupby(RUN_KEYS))) if not gpu_samples.empty else {}
+    cache_columns = ["CachedTokens", "CachePromptTokens", "CacheRequests"]
+    cache = servers.groupby(RUN_KEYS)[cache_columns].sum().to_dict("index") if not servers.empty else {}
+    server_windows = {} if servers.empty else servers.groupby(RUN_KEYS).agg(
+        first=("FirstArrival", "min"), last=("LastCompletionBound", "max")
+    ).to_dict("index")
+    run_rows, gpu_rows, event_rows, timelines = [], [], [], {}
+    for _, row in summary.iterrows():
+        strategy, run = key = row["Strategy"], row["Run"]
+        path = root / strategy / run
+        duration = float(row["duration_s"])
+        record = dict(zip(RUN_KEYS, key))
+        record.update(row[["rps", "ttft_mean_ms", "latency_mean_ms", "duration_s"]].to_dict())
+        record.update(
+            success_pct=100 * row["n_success"] / row["n_total"] if row["n_total"] > 0 else np.nan,
+            cache_hit_pct=np.nan, mean_active_instances=np.nan, active_instance_seconds=np.nan,
+            scale_up_events=np.nan, scale_down_events=np.nan, start_uncertainty_s=np.nan,
+            scale_up_threshold=np.nan, scale_down_absolute=np.nan, gpu_devices_covered=0,
+            gpu_window_source=None, gpu_window_s=np.nan,
+        )
+        tokens = cache.get(key)
+        expected = row.get("cache_metrics_requests", np.nan)
+        if pd.isna(expected):
+            expected = row["n_success"]
+        cache_covered = tokens and tokens["CachePromptTokens"] > 0 and tokens["CacheRequests"] == expected
+        if cache_covered:
+            record["cache_hit_pct"] = 100 * tokens["CachedTokens"] / tokens["CachePromptTokens"]
+
+        bounds = None
+        try:
+            config = path / "run.json"
+            metadata = json.loads(config.read_text()) if config.is_file() else None
+            device_count = metadata["serving_devices"] if metadata is not None else FIXED_COUNTS.get(strategy)
+            if device_count is None:
+                run_rows.append(record)
+                continue
+            if (path / "benchmark-window.csv").is_file():
+                bounds = replay_bounds(path, duration)
+                record["start_uncertainty_s"] = bounds[2] - bounds[0]
+                record["gpu_window_source"] = "client process bounds and replay duration"
+            if metadata is not None:
+                record.update(Experiment=metadata["experiment"], scale_up_threshold=metadata["scale_up_threshold"],
+                              scale_down_absolute=metadata["scale_down_absolute"])
+                if bounds is None:
+                    raise ValueError("Missing benchmark window for router events")
+                times, active, events = router_steps(path, metadata, bounds, duration)
+            else:
+                times, active, events = [0.0, duration], [device_count], []
+                # The revised ChatAlpaca Serverful archive predates the client
+                # timing file. Usagi timestamps bound an interior replay window.
+                if bounds is None and device_count == 4 and cache_covered and key in server_windows:
+                    first, last = (server_windows[key][name] for name in ("first", "last"))
+                    if np.isfinite(first) and np.isfinite(last) and 0 < last - first <= duration + 0.001:
+                        # Allow one normal GPU sampling interval at the edges.
+                        bounds = first + 1.5, last - 1.5, first, last
+                        record["gpu_window_source"] = "Usagi request lifetime"
+            active_seconds = float(np.dot(np.diff(times), active))
+            record.update(
+                mean_active_instances=active_seconds / duration, active_instance_seconds=active_seconds,
+                scale_up_events=sum(event[2] == "UP" for event in events),
+                scale_down_events=sum(event[2] == "DOWN" for event in events),
+            )
+            timelines[key] = (times, active)
+            event_rows.extend((*key, *event) for event in events)
+        except (OSError, ValueError, KeyError, IndexError) as error:
+            print(f"Warning: {strategy}/{run}: {error}")
+        if bounds is not None:
+            record["gpu_window_s"] = bounds[3] - bounds[2]
+            devices = gpu_run_means(gpu_groups.get(key, pd.DataFrame()), bounds)
+            record["gpu_devices_covered"] = len(devices)
+            if len(devices) != device_count:
+                print(f"Warning: {strategy}/{run}: GPU coverage {len(devices)}/{device_count}")
+            gpu_rows.extend({**dict(zip(RUN_KEYS, key)), **device} for device in devices)
+        run_rows.append(record)
+
+    runs = pd.DataFrame(run_rows).merge(scheduled_runs, on=RUN_KEYS, validate="one_to_one")
+    gpu_runs = pd.DataFrame(gpu_rows, columns=[*RUN_KEYS, "GPU_ID", "Samples", *GPU_METRICS])
+    events = pd.DataFrame(event_rows, columns=[*RUN_KEYS, "Time UTC", "Offset (s)", "Direction", "Before", "After"])
+    return runs, gpu_runs, events, timelines
+
+
+def summarize(frame, keys, columns):
+    agg = frame.groupby(keys)[columns].agg(["mean", "std", "count"])
+    agg.columns = [f"{metric}_{stat}" for metric, stat in agg.columns]
+    return agg.reset_index()
+
+
+def write_scaling_outputs(runs, gpu_runs, events, timelines, request_groups, output_prefix):
+    metrics = ["rps", "ttft_mean_ms", "latency_mean_ms", "success_pct", "scheduled_latency_s",
+               "scheduled_ttft_ms", "dispatch_delay_ms", "cache_hit_pct", "mean_active_instances",
+               "active_instance_seconds", "scale_up_events", "scale_down_events"]
+    runs = runs.reindex(columns=[*runs.columns, *[m for m in metrics if m not in runs]])
+    aggregated = summarize(runs, ["Strategy"], metrics)
+    gpu_agg = summarize(gpu_runs, ["Strategy", "GPU_ID"], GPU_METRICS)
+    for name, frame in (
+        ("scaling_runs", runs), ("scaling_summary", aggregated), ("scaling_events", events),
+        ("gpu_runs", gpu_runs), ("gpu_summary", gpu_agg),
+    ):
+        frame.to_csv(f"{output_prefix}_{name}.csv", index=False)
+
+    print("\nScaling and cache (mean ± sample SD; n is the number of available runs)")
+    for _, row in aggregated.iterrows():
+        entries = []
+        for metric in metrics[-5:]:
+            n = row[f"{metric}_count"]
+            mean, std = row[f"{metric}_mean"], row[f"{metric}_std"]
+            entries.append(f"{metric}={mean:.3f} ± {std:.3f} (n={n})" if n > 1 else
+                           f"{metric}={mean:.3f} (n=1)" if n else f"{metric}=N/A")
+        print(f"{row['Strategy']}: {', '.join(entries)}")
+    if not gpu_agg.empty:
+        print("\nGPU utilization in the guaranteed replay interval (mean / sample SD / n)")
+        print(gpu_agg[["Strategy", "GPU_ID", "GPU_mean", "GPU_std", "GPU_count"]].to_string(index=False))
+
+    if "Experiment" not in runs:
+        return
+    sensitivity = runs[runs["Experiment"].isin(SENSITIVITY_ORDER)]
+    if sensitivity.empty:
+        return
+    plot_sensitivity(sensitivity, metrics, output_prefix)
+    plot_routing_timelines(sensitivity, timelines, request_groups, output_prefix)
+
+
+def plot_sensitivity(runs, metrics, output_prefix):
+    groups = runs.groupby("Experiment")
+    order = [key for key in SENSITIVITY_ORDER if key in groups.groups]
+    means = groups[metrics].mean().reindex(order)
+    errors = groups[metrics].std().reindex(order)
+    labels = ["Throughput (req/s)", "TTFT (ms)", "Latency (ms)", "Success (%)",
+              "Scheduled latency (s)", "Scheduled TTFT (ms)", "Dispatch delay (ms)", "KV-cache hit (%)",
+              "Mean active instances", "Active-instance seconds", "Scale-ups", "Scale-downs"]
+    fig, axes = plt.subplots(3, 4, figsize=(9, 5), layout="constrained")
+    x = np.arange(len(order))
+    for ax, metric, label in zip(axes.flat, metrics, labels):
+        ax.bar(x, means[metric])
+        measured = errors[metric].notna()
+        ax.errorbar(x[measured], means.loc[measured, metric], yerr=errors.loc[measured, metric],
+                    fmt="none", ecolor="black", capsize=2)
+        ax.set_title(label)
+        ax.set_xticks(x, [SENSITIVITY_ORDER[k] for k in order], rotation=25)
+    fig.savefig(f"{output_prefix}_scaling_sensitivity.pdf")
+    plt.close(fig)
+
+
+def plot_routing_timelines(runs, timelines, request_groups, output_prefix):
+    groups = []
+    for experiment, label in SENSITIVITY_ORDER.items():
+        keys = [tuple(pair) for pair in runs.loc[runs["Experiment"] == experiment, RUN_KEYS].to_numpy()]
+        keys = [key for key in keys if key in timelines and key in request_groups]
+        if keys:
+            groups.append((label, keys))
+    if not groups:
+        return
+    with PdfPages(f"{output_prefix}_scaling_timeline.pdf") as pdf:
+        for label, keys in groups:
+            fig, ax = plt.subplots(figsize=(6, 2.8), layout="constrained")
+            for key in keys:
+                times, counts = timelines[key]
+                ax.stairs(counts, times, baseline=None, linewidth=0.8, alpha=0.55)
+            arrivals = request_groups[keys[0]]["scheduled_offset_s"].dropna()
+            if not arrivals.empty:
+                bins = np.arange(0, arrivals.max() + 10, 10)
+                rates = np.histogram(arrivals, bins)[0] / 10
+                ax2 = ax.twinx()
+                ax2.stairs(rates, bins, baseline=None, color="grey", linestyle="--")
+                ax2.set_ylabel("Scheduled requests/s (10 s bins)")
+            ax.set(title=f"{label} (n={len(keys)})", xlabel="Time from replay start (s)",
+                   ylabel="Active routing instances", yticks=[1, 2, 3, 4])
+            ax.set_ylim(0.75, 4.25)
+            pdf.savefig(fig)
+            plt.close(fig)
 
 
 if __name__ == "__main__":
