@@ -58,30 +58,25 @@ enroot import -x mount \
 
 ## Run
 
-Submit the jobs from the `scale-up/` directory.
-
-For the single-server baseline (1 server + scheduler + client, 3 nodes):
-
-```bash
-sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet_single.sh
-```
-
-For the fixed 4-server configuration (4 servers + scheduler + client, 6 nodes):
-
-```bash
-sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet.sh
-```
-
-For the auto-scaling configuration (4 servers with scaling enabled + scheduler + client, 6 nodes):
-
-```bash
-sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet_scaling_u200.sh
-```
-
-To submit all configurations at once:
+From `scale-up/`, submit one run of Serverful and each of the five Serverless configurations:
 
 ```bash
 scripts/launch_experiments.sh
+```
+
+Repeat the launcher ten times to reproduce the full campaign. The launchers use the account in `../../slurm_account.env`.
+
+To submit an individual configuration, use its job script. For example, U200:
+
+```bash
+source ../../slurm_account.env
+sbatch --parsable -A "$SBATCH_ACCOUNT" -p normal scripts/run_job_magnet_scaling_u200.sh
+```
+
+To run the optional Single Instance baseline:
+
+```bash
+sbatch --parsable -A "$SBATCH_ACCOUNT" -p normal scripts/run_job_magnet_single.sh
 ```
 
 ## Analyse and Plot the Data

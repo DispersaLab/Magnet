@@ -278,10 +278,10 @@ def load_metrics_for_lbr(root_dir):
 
 
 def plot_ecdf_combined(requests_df, color_map, output_path):
-    """Two stacked ECDF plots (TTFT and Latency) in a single figure."""
+    """Side-by-side ECDF plots (TTFT and Latency) in a single figure."""
     strategies = strategy_order(requests_df['Strategy'].unique())
     base_w, _ = plt.rcParams['figure.figsize']
-    fig, (ax_ttft, ax_lat) = plt.subplots(2, 1, figsize=(base_w, 2.2), sharex=False)
+    fig, (ax_ttft, ax_lat) = plt.subplots(1, 2, figsize=(base_w, 1.20), sharey=True)
 
     for col, xlabel, ax in [
         ('ttft_ms',    'TTFT (s)',    ax_ttft),
@@ -295,18 +295,20 @@ def plot_ecdf_combined(requests_df, color_map, output_path):
                 continue
             x = np.sort(data)
             y = np.arange(1, len(x) + 1) / len(x)
-            ax.plot(x, y, color=color_map[strat], label=strat, lw=0.8)
+            ax.plot(x, y, color=color_map[strat], label=strat, lw=1.0)
         ax.set_xlabel(xlabel)
-        ax.set_ylabel('CDF')
-        ax.set_ylim(0, 1)
-        ax.grid(True, ls='--', lw=0.5, alpha=0.7)
+        ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
+        ax.grid(True, axis='y', ls='--', lw=0.5, alpha=0.7)
+        for spine in ax.spines.values():
+            spine.set_linewidth(0.65)
 
-    fig.suptitle('ECDF — TTFT and Latency')
+    ax_ttft.set(ylabel='CDF', ylim=(0, 1), yticks=[0, 0.5, 1])
 
     handles = [Line2D([0], [0], color=color_map[s], lw=1.5) for s in strategies]
-    fig.legend(handles, strategies, loc='lower center', bbox_to_anchor=(0.5, 0.00),
-               ncol=min(4, len(strategies)), columnspacing=0.5, frameon=False)
-    fig.tight_layout(rect=(0.01, 0.08, 1, 1), pad=0.4)
+    fig.legend(handles, strategies, loc='lower center', bbox_to_anchor=(0.5, 0.015),
+               ncol=len(strategies), columnspacing=0.8, frameon=False,
+               handlelength=1.15, handletextpad=0.4, borderaxespad=0)
+    fig.subplots_adjust(left=0.095, right=0.917, bottom=0.35, top=0.936, wspace=0.10)
     fig.savefig(output_path)
     plt.close()
 

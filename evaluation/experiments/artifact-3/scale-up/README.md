@@ -4,6 +4,15 @@ This artifact provides guidelines to reproduce the scaling experiment presented 
 
 > **CSCS Clariden.Alps (SLURM):** To reproduce this experiment on the CSCS Clariden.Alps cluster, prepare the trace and then follow the instructions in [SLURM.md](SLURM.md).
 
+| Configuration | Initially active | Scale-up cost | Scale-down ratio | Scale-down cost |
+| --- | ---: | ---: | ---: | ---: |
+| Serverful | 4 | N/A | N/A | N/A |
+| U100 | 1 | 100,000 | 0.4 | 40,000 |
+| U200 | 1 | 200,000 | 0.2 | 40,000 |
+| U400 | 1 | 400,000 | 0.1 | 40,000 |
+| D20 | 1 | 200,000 | 0.1 | 20,000 |
+| D80 | 1 | 200,000 | 0.4 | 80,000 |
+
 ## Software Requirements
 
 - Usagi (see [docker/Dockerfile.cuda12](docker/Dockerfile.cuda12) or [code/usagi/README.md](../../../code/usagi/README.md))
