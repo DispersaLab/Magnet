@@ -44,13 +44,13 @@ mv processed_toolagent_trace.csv ../../experiments/artifact-3/comparison-mooncak
 All strategies use the same Usagi server configuration. On each of the 4 **server nodes**, define the following parameters.
 
 ```bash
-ENGINE="vllm-async"
-STORAGE_PATH="path/to/save/the/model"
+export ENGINE="vllm-async"
+export STORAGE_PATH="path/to/save/the/model"
 RESULTS_DIR="path/to/results"
 ROUTER_IP="<ip-of-router>"
 MODEL_NAME="openai/gpt-oss-20b"
 ROUTER_PORT=8080
-PYTHONHASHSEED="42"
+export PYTHONHASHSEED="42"
 N=1  # Change to 2, 3, 4 for each server node
 ```
 
@@ -73,10 +73,12 @@ usagi \
   --max-num-seqs 512 \
   --max-num-batched-tokens 8192 \
   --prefix-caching-hash-algo "sha256_cbor" \
-  --kv-events-config '{"enable_kv_cache_events": true, "replay_endpoint": "tcp://*:5558"}' &
+  --kv-events-config '{"enable_kv_cache_events": true, "replay_endpoint": "tcp://*:5558"}' \
+  --metrics \
+  --metrics-dir "${RESULTS_DIR}/metrics_${N}/" &
 ```
 
-On the **client node**, set `SERVER_IP`, `TRACE_PATH`, and `RESULTS_DIR` in [scripts/run_experiment.sh](scripts/run_experiment.sh), then run from the `comparison-mooncake/` directory:
+On the **client node**, set `SERVER_IP`, `DATASET_PATH` (`data/processed_toolagent_trace.csv`), and `RESULTS_DIR` in [scripts/run_experiment.sh](scripts/run_experiment.sh). Set `ROUTER_URL` to `http://${SERVER_IP}:${ROUTER_PORT}/api` for Magnet or `http://${SERVER_IP}:${ROUTER_PORT}` for vLLM Router. Run from the `comparison-mooncake/` directory:
 
 ```bash
 ./scripts/run_experiment.sh
@@ -138,7 +140,7 @@ On the **client node**, run `./scripts/run_experiment.sh` as described above.
 
 ### Metrics
 
-Each Usagi instance is started with `--metrics`, writing a per-request log to `metrics_<N>/metrics.csv` (one directory per server) inside each run folder, for every strategy. [comparison.py](scripts/comparison.py) uses these to compute the **Load Imbalance Ratio (LIR, by total tokens)** across instances.
+Each Usagi instance is started with `--metrics`, writing a per-request log to `metrics_<N>/metrics.csv` (one directory per server) inside each run folder, for every strategy. [comparison.py](scripts/comparison.py) uses these to compute the **Load Imbalance Ratio (LIR, by total tokens)** and **KV-cache hit ratio**.
 
 Magnet also exposes a `GET /metrics` JSON endpoint with aggregate request/cache/load stats, scraped by [scripts/run_job_magnet.sh](scripts/run_job_magnet.sh) into `results/magnet_metrics.csv` after each run.
 
@@ -242,7 +244,7 @@ To compare across multiple independent runs, add more `job_xxxx/` folders (one p
 ### Running the Script
 
 ```bash
-python3 script/comparison.py <root_dir> --output <output_prefix>
+python3 scripts/comparison.py <root_dir> --output <output_prefix>
 ```
 
 | Argument   | Default      | Description                                           |

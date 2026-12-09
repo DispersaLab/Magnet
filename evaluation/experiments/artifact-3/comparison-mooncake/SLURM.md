@@ -97,6 +97,13 @@ For vLLM Router with cache-aware policy:
 sbatch --parsable -A a-g200 -p normal scripts/run_job_kvcache_vllm_router.sh
 ```
 
+For the cache-aware threshold variants (0.25 and 0.75):
+
+```bash
+sbatch --parsable -A a-g200 -p normal scripts/run_job_kvcache_vllm_router_0.25.sh
+sbatch --parsable -A a-g200 -p normal scripts/run_job_kvcache_vllm_router_0.75.sh
+```
+
 For vLLM Router with round-robin policy:
 
 ```bash

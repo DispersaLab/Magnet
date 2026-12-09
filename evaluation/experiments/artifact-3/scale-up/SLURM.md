@@ -64,19 +64,10 @@ From `scale-up/`, submit one run of Serverful and each of the five Serverless co
 scripts/launch_experiments.sh
 ```
 
-Repeat the launcher ten times to reproduce the full campaign. The launchers use the account in `../../slurm_account.env`.
-
 To submit an individual configuration, use its job script. For example, U200:
 
 ```bash
-source ../../slurm_account.env
-sbatch --parsable -A "$SBATCH_ACCOUNT" -p normal scripts/run_job_magnet_scaling_u200.sh
-```
-
-To run the optional Single Instance baseline:
-
-```bash
-sbatch --parsable -A "$SBATCH_ACCOUNT" -p normal scripts/run_job_magnet_single.sh
+sbatch --parsable -Aa-g200 -p normal scripts/run_job_magnet_scaling_u200.sh
 ```
 
 ## Analyse and Plot the Data
