@@ -59,10 +59,19 @@ enroot import -x mount \
 
 Prepare the dataset following the [README.md](README.md) instructions before submitting.
 
-Submit the job from the `lambda/` directory. All four λ configurations run in parallel within a single SLURM job (24 nodes total):
+Submit a separate 6-node job for each λ value from the `lambda/` directory:
 
 ```bash
-sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet.sh
+sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet_lambda_0.01.sh
+sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet_lambda_0.10.sh
+sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet_lambda_0.5.sh
+sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet_lambda_1.sh
+```
+
+To submit all four jobs:
+
+```bash
+bash scripts/launch_experiments.sh
 ```
 
 ## Analyse and Plot the Data

@@ -10,9 +10,7 @@ if ! command -v dialog &>/dev/null; then
     exit 1
 fi
 
-# Experiment metadata: parallel arrays of (tag, label, dir, launcher_type)
-# launcher_type: "script" = call ./scripts/launch_experiments.sh from dir
-#                "sbatch" = call sbatch directly on the given script path
+# Experiment metadata: parallel arrays of (tag, label, dir)
 TAGS=(
     a1_trace_replay
     a1_scaling
@@ -53,20 +51,6 @@ DIRS=(
     "$SCRIPT_DIR/artifact-3/scale-up"
     "$SCRIPT_DIR/artifact-3-profiling/comparison-chatalpaca"
     "$SCRIPT_DIR/artifact-3-profiling/comparison-mooncake"
-)
-
-TYPES=(
-    script
-    script
-    script
-    script
-    script
-    script
-    script
-    sbatch
-    script
-    script
-    script
 )
 
 # Required sqsh images per experiment (checked before launching)
@@ -199,7 +183,6 @@ run_experiment() {
     local idx=$1
     local label="${LABELS[$idx]}"
     local dir="${DIRS[$idx]}"
-    local type="${TYPES[$idx]}"
     local total=$2
     local current=$3
 
@@ -208,11 +191,7 @@ run_experiment() {
            --infobox "\n  $label\n\nSubmitting to SLURM..." \
            7 72
 
-    if [ "$type" = "sbatch" ]; then
-        (cd "$dir" && sbatch --parsable -A "$SBATCH_ACCOUNT" -p normal script/run_job_magnet.sh)
-    else
-        (cd "$dir" && bash scripts/launch_experiments.sh)
-    fi
+    (cd "$dir" && bash scripts/launch_experiments.sh)
 }
 
 launch_set() {
@@ -270,7 +249,7 @@ CHOICE=$(dialog --stdout \
     --colors \
     --menu "\nSelect action:\n" 19 82 8 \
     "build"  "Build images for selected experiments" \
-    "all"    "Launch all experiments  (11 jobs across all artifacts)" \
+    "all"    "Launch all 11 experiments" \
     "a1"     "\ZbArtifact 1\Zn  —  Trace Replay, Scaling, Poisson Generation" \
     "a2"     "\ZbArtifact 2\Zn  —  Routing Strategies" \
     "a3"     "\ZbArtifact 3\Zn  —  Ablation, ChatAlpaca, Mooncake, Lambda, Scale-up" \

@@ -143,7 +143,7 @@ python3 scripts/run_benchmark_multiturn.py \
 
 ### Metrics
 
-Magnet exposes a `GET /metrics` JSON endpoint with aggregate request/cache/load stats, scraped by [scripts/run_job_magnet.sh](scripts/run_job_magnet.sh) into `results/magnet_metrics.csv` after each run.
+Magnet exposes a `GET /metrics` JSON endpoint with aggregate request/cache/load stats, scraped by [scripts/run_magnet.sh](scripts/run_magnet.sh) into `results/magnet_metrics.csv` after each run.
 
 ## Workflow - λ = 0.10
 
@@ -167,20 +167,20 @@ The `job_xxxx/` folders are generated directly by the benchmark — just copy th
 results/
 ├── lambda_0.01/
 │   └── job_xxxx/
-│       ├── window_0.csv
-│       ├── window_1.csv
+│       ├── window_0.json
+│       ├── window_1.json
 │       └── ...
 ├── lambda_0.10/
 │   └── job_xxxx/
-│       ├── window_0.csv
+│       ├── window_0.json
 │       └── ...
 ├── lambda_0.5/
 │   └── job_xxxx/
-│       ├── window_0.csv
+│       ├── window_0.json
 │       └── ...
 └── lambda_1/
     └── job_xxxx/
-        ├── window_0.csv
+        ├── window_0.json
         └── ...
 ```
 

@@ -9,7 +9,7 @@ submit() { (cd "$1" && sbatch --parsable -A "$SBATCH_ACCOUNT" -p normal "$2"); }
 
 submit "$dir/comparison-chatalpaca" scripts/run_job_magnet.sh
 submit "$dir/comparison-mooncake"   scripts/run_job_magnet.sh
-submit "$dir/lambda"                scripts/run_job_magnet.sh
+(cd "$dir/lambda" && bash scripts/launch_experiments.sh)
 submit "$dir/scale-up"              scripts/run_job_magnet_single.sh
 submit "$dir/scale-up"              scripts/run_job_magnet.sh
 submit "$dir/scale-up"              scripts/run_job_magnet_scaling_u200.sh

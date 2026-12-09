@@ -1,20 +1,9 @@
 #!/bin/bash
-#SBATCH --job-name=magnet-lambda
-#SBATCH --nodes=24                   # 4 experiments * 6 nodes (4 servers + 1 client + 1 router)
-#SBATCH --ntasks=24                  # Total 24 tasks (1 per node)
-#SBATCH --ntasks-per-node=1          # 1 task per node
-#SBATCH --cpus-per-task=288          # CPUs per task
-#SBATCH --gpus-per-task=1            # 1 GPU per server node
-#SBATCH --time=01:00:00              # Increased max runtime slightly for parallel overhead
-#SBATCH --account=a-g200             # Account name
-#SBATCH --partition=normal           # Partition name
-#SBATCH --output=logs/magnet_lambda_%j.out
-#SBATCH --error=logs/magnet_lambda_%j.err
 
 SINGLE_LOAD_PENALTY="${1:-}"
 OUTPUT_FORMAT="${2:-json}"
 case "$SINGLE_LOAD_PENALTY" in
-    ""|0|0.01|0.10|0.5|1) ;;
+    0|0.01|0.10|0.5|1) ;;
     *) echo "Invalid load penalty: $SINGLE_LOAD_PENALTY" >&2; exit 2 ;;
 esac
 case "$OUTPUT_FORMAT" in
@@ -185,34 +174,5 @@ run_experiment() {
     return "$BENCHMARK_EXIT"
 }
 
-if [ -n "$SINGLE_LOAD_PENALTY" ]; then
-    run_experiment "${NODES[@]:0:6}" "$SINGLE_LOAD_PENALTY" || exit $?
-    echo "Check results in: results/lambda_${SINGLE_LOAD_PENALTY}/job_${SLURM_JOB_ID}/"
-    exit 0
-fi
-
-# --- Parallel Execution of Experiments ---
-
-# Experiment 1: load_penalty = 0.01 (Nodes 0 to 5)
-run_experiment ${NODES[0]} ${NODES[1]} ${NODES[2]} ${NODES[3]} ${NODES[4]} ${NODES[5]} 0.01 &
-
-# Experiment 2: load_penalty = 0.10 (Nodes 6 to 11)
-run_experiment ${NODES[6]} ${NODES[7]} ${NODES[8]} ${NODES[9]} ${NODES[10]} ${NODES[11]} 0.10 &
-
-# Experiment 3: load_penalty = 0.5 (Nodes 12 to 17)
-run_experiment ${NODES[12]} ${NODES[13]} ${NODES[14]} ${NODES[15]} ${NODES[16]} ${NODES[17]} 0.5 &
-
-# Experiment 4: load_penalty = 1 (Nodes 18 to 23)
-run_experiment ${NODES[18]} ${NODES[19]} ${NODES[20]} ${NODES[21]} ${NODES[22]} ${NODES[23]} 1 &
-
-# Wait for all 4 background experiments to finish
-wait
-
-echo "=========================================="
-echo "All parallel experiments completed!"
-echo "Check results in:"
-echo "  results/lambda_0.01/job_${SLURM_JOB_ID}/"
-echo "  results/lambda_0.10/job_${SLURM_JOB_ID}/"
-echo "  results/lambda_0.5/job_${SLURM_JOB_ID}/"
-echo "  results/lambda_1/job_${SLURM_JOB_ID}/"
-echo "=========================================="
+run_experiment "${NODES[@]:0:6}" "$SINGLE_LOAD_PENALTY" || exit $?
+echo "Check results in: results/lambda_${SINGLE_LOAD_PENALTY}/job_${SLURM_JOB_ID}/"
