@@ -37,17 +37,17 @@ Ablates Magnet's routing components to isolate the contribution of each design c
 
 Evaluates Magnet's sensitivity to the load-penalty hyperparameter on a multi-turn ChatAlpaca workload, holding all other parameters fixed.
 
-- **Workload**: ChatAlpaca (20k conversations, 4 shards), constant 300 req/s
+- **Workload**: ChatAlpaca (20k conversations, 4 shards), constant 235 req/s
 - **Configurations**: Magnet with load-penalty in {0.01, 0.10, 0.5, 1.0}
 - **Output**: per-turn TTFT, TPOT, end-to-end latency, throughput
 
 ### 5. [Scale-up Scenario](scale-up/README.md)
 
-Evaluates Magnet with dynamic scaling (1 to 4 servers) against fixed single-server and fixed four-server deployments under time-varying load.
+Evaluates how scale-up and scale-down thresholds affect performance and the number of active servers under time-varying load.
 
 - **Workload**: ChatAlpaca trace, Servegen m-mid arrival rates
-- **Configurations**: Magnet dynamic (1 to 4 servers), Fixed-1, Fixed-4
-- **Output**: per-window latency and throughput across scaling events
+- **Configurations**: Serverful (4 active servers), plus U100, U200, U400, D20, and D80 (1 to 4 active servers)
+- **Output**: TTFT, end-to-end latency, throughput, cache-hit ratio, GPU utilization, and active-instance timelines
 
 ## Submitting the Magnet Runs
 
