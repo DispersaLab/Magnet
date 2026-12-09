@@ -12,8 +12,6 @@ import json
 import re
 from pathlib import Path
 
-from matplotlib.backends.backend_pdf import PdfPages
-
 # --- STYLE CONFIGURATION ---
 COLORBLIND_COLORS = [
     '#0072b2', '#d55e00', '#009e73', '#e69f00', 
@@ -127,6 +125,13 @@ def load_requests_data(root_dir):
     return pd.concat(records, ignore_index=True)
 
 
+def bootstrap_interval(values, statistic, rng):
+    if len(values) < 2:
+        return None
+    samples = rng.choice(values, size=(50_000, len(values)), replace=True)
+    return np.quantile(statistic(samples, axis=1), [0.025, 0.975])
+
+
 def cache_hit_statistics(runs):
     rng = np.random.default_rng(42)
     stats = {}
@@ -134,10 +139,7 @@ def cache_hit_statistics(runs):
         values = np.sort(group["cache_hit_pct"].dropna().to_numpy())
         if not len(values):
             continue
-        interval = None
-        if len(values) > 1:
-            samples = rng.choice(values, size=(20_000, len(values)), replace=True)
-            interval = np.quantile(np.median(samples, axis=1), [0.025, 0.975])
+        interval = bootstrap_interval(values, np.median, rng)
         stats[strategy] = (values, np.median(values), interval)
     return stats
 
@@ -154,8 +156,12 @@ def print_cache_hit_summary(cache_stats, strategies):
 
 
 def plot_ecdf_with_cache(requests, cache_stats, strategies, color_map, output_path):
-    width, _ = plt.rcParams["figure.figsize"]
-    fig, (ax_ttft, ax_lat, ax_cache) = plt.subplots(1, 3, figsize=(width, 1.55), width_ratios=(1, 1, 1.25))
+    fig = plt.figure(figsize=(3.56, 2.33))
+    grid = fig.add_gridspec(2, 2, left=0.10, right=0.98, bottom=0.16, top=0.965,
+                            height_ratios=(1, 1.02), wspace=0.12, hspace=0.35)
+    ax_ttft = fig.add_subplot(grid[0, 0])
+    ax_lat = fig.add_subplot(grid[0, 1])
+    ax_cache = fig.add_subplot(grid[1, :])
     groups = dict(tuple(requests.groupby("Strategy"))) if not requests.empty else {}
     for ax, col, xlabel, linthresh in (
         (ax_ttft, "ttft_ms", "TTFT (s)", 0.01),
@@ -182,7 +188,7 @@ def plot_ecdf_with_cache(requests, cache_stats, strategies, color_map, output_pa
         ax_cache.boxplot(values, positions=[i], widths=0.62, whis=1.5, showmeans=True,
                          orientation="horizontal",
                          patch_artist=True, manage_ticks=False,
-                         boxprops={"facecolor": color, "edgecolor": color, "alpha": 0.6},
+                         boxprops={"facecolor": color, "edgecolor": color},
                          whiskerprops={"linewidth": 0.45},
                          capprops={"linewidth": 0.45},
                          medianprops={"color": "#c62828", "linewidth": 0.8},
@@ -192,17 +198,19 @@ def plot_ecdf_with_cache(requests, cache_stats, strategies, color_map, output_pa
     if not cache_stats:
         ax_cache.text(0.5, 0.5, "N/A", transform=ax_cache.transAxes, ha="center", va="center")
     ax_cache.set(xlabel="Cache hit ratio (%)", yticks=[], ylim=(len(strategies) - 0.5, -0.5))
-    ax_cache.xaxis.set_major_locator(MaxNLocator(nbins=3))
+    ax_cache.margins(x=0.04)
+    ax_cache.xaxis.set_major_locator(MaxNLocator(nbins=7, integer=True))
+    ax_cache.set_axisbelow(True)
     ax_cache.grid(True, axis="x", ls="--", lw=0.5, alpha=0.7)
 
     for ax in (ax_ttft, ax_lat):
         ax.grid(True, axis="y", ls="--", lw=0.5, alpha=0.7)
     handles = [Line2D([0], [0], color=color_map[s], lw=1.5) for s in strategies]
     fig.legend(handles, [strategy_label(s) for s in strategies], loc="lower center",
-               bbox_to_anchor=(0.5, 0.00), ncol=len(strategies), frameon=False,
-               columnspacing=0.8, handlelength=1.35, handletextpad=0.45)
-    fig.tight_layout(rect=(0.02, 0.13, 1, 1), pad=0.4, w_pad=1.0)
-    fig.savefig(output_path, bbox_inches="tight")
+               bbox_to_anchor=(0.5, 0.012), ncol=len(strategies), frameon=False,
+               columnspacing=0.8, handlelength=1.35, handletextpad=0.45,
+               borderaxespad=0, borderpad=0)
+    fig.savefig(output_path)
     plt.close(fig)
 
 
@@ -417,7 +425,7 @@ def plot_instance_timeline(timeline_df, events, strategies, runs_by_strategy, ou
                     lat_vals.append(df_srv.loc[mask, 'e2e_latency'].mean() * 1000
                                     if mask.any() else np.nan)
                 ax2.plot(bin_centers, lat_vals, ls='-', color=col,
-                         lw=0.7, alpha=0.6, label=f"S{srv} lat")
+                         lw=0.7, label=f"S{srv} lat")
 
             if (strat, run_key) in event_groups:
                 t0 = df_run["timestamp"].min()
@@ -578,14 +586,18 @@ def analyze_directory(root_dir, output_prefix):
     print("-" * 105)
     
     # Prepare a dictionary to print the average utilization for each GPU to the screen
+    gpu_intervals = mean_bootstrap_intervals(gpu_runs, ['Strategy', 'GPU_ID'], 'GPU')
     gpu_stats = {}
     if not gpu_agg.empty:
         agg = gpu_agg
         for strat in agg['Strategy'].unique():
             strat_data = agg[agg['Strategy'] == strat].sort_values('GPU_ID')
-            # Create a string like: [75.0%, 82.1%, 80.5%, 79.2%]
-            utils = [f"GPU {row['GPU_ID']}: {row['GPU_mean']:.1f}% (n={row['GPU_count']})"
-                     for _, row in strat_data.iterrows()]
+            utils = []
+            for _, row in strat_data.iterrows():
+                device = row['GPU_ID']
+                mean, n = row['GPU_mean'], row['GPU_count']
+                ci = format_bootstrap_ci(gpu_intervals[(strat, device)], digits=1)
+                utils.append(f"GPU {device}: {mean:.1f}% (n={n}, {ci})")
             gpu_stats[strat] = "[" + ", ".join(utils) + "]"
             
     n_runs_per_strat = df_summary.groupby('Strategy').size().to_dict()
@@ -622,9 +634,28 @@ def analyze_directory(root_dir, output_prefix):
         print()
         print_load_ratio(lbr_df)
 
+    print_request_percentiles(requests_df, strategies)
     print_scheduled_summary(scheduled_runs)
     print_cache_hit_summary(cache_stats, strategies)
-    write_scaling_outputs(run_metrics, gpu_runs, events, timelines, request_groups, output_prefix)
+    write_scaling_outputs(run_metrics, gpu_runs, events, timelines, request_groups, color_map, output_prefix)
+
+
+def print_request_percentiles(requests, strategies):
+    if requests.empty:
+        return
+    print("\nPER-REQUEST PERCENTILES (pooled across runs, as in the ECDFs)")
+    print(f"{'Strategy':<12} | {'Metric':<12} | {'Samples':>8} | {'p50':>8} | {'p90':>8} | {'p99':>8}")
+    groups = requests.groupby("Strategy")
+    for strategy in strategies:
+        if strategy not in groups.indices:
+            continue
+        group = groups.get_group(strategy)
+        for column, label in (("ttft_ms", "TTFT (ms)"), ("latency_ms", "Latency (ms)")):
+            values = group[column].dropna()
+            percentiles = values.quantile([0.50, 0.90, 0.99])
+            fields = " | ".join(f"{value:>8.1f}" if pd.notna(value) else f"{'N/A':>8}"
+                                for value in percentiles)
+            print(f"{strategy_label(strategy):<12} | {label:<12} | {len(values):>8} | {fields}")
 
 
 def scheduled_run_metrics(requests, n_total, n_success):
@@ -691,6 +722,7 @@ SCALING_ALIASES = {
 }
 SERVERFUL_STRATEGIES = {"Serverful", "Magnet", "magnet_fixed", "magnet_lp_0.01", "fixed_pool"}
 TIMELINE_BIN_S = 10
+SCALING_FIGURE_WIDTH = 3.66  # Match the saved TTFT/latency comparison width.
 EVENT_MARKERS = {"UP": "^", "DOWN": "v"}
 EVENT_LABELS = {"UP": "Scale-up", "DOWN": "Scale-down"}
 FIXED_COUNTS = {"Serverful": 4, "Magnet": 4, "magnet_fixed": 4, "magnet_lp_0.01": 4,
@@ -910,7 +942,22 @@ def summarize(frame, keys, columns):
     return agg.reset_index()
 
 
-def write_scaling_outputs(runs, gpu_runs, events, timelines, request_groups, output_prefix):
+def mean_bootstrap_intervals(frame, keys, column):
+    rng = np.random.default_rng(42)
+    return {
+        key: bootstrap_interval(np.sort(group[column].dropna().to_numpy()), np.mean, rng)
+        for key, group in frame.groupby(keys)
+    }
+
+
+def format_bootstrap_ci(interval, digits):
+    if interval is None:
+        return "95% bootstrap CI N/A"
+    lower, upper = interval
+    return f"95% bootstrap CI [{lower:.{digits}f}, {upper:.{digits}f}]"
+
+
+def write_scaling_outputs(runs, gpu_runs, events, timelines, request_groups, color_map, output_prefix):
     metrics = ["rps", "ttft_mean_ms", "latency_mean_ms", "success_pct", "scheduled_latency_s",
                "scheduled_ttft_ms", "dispatch_delay_ms", "cache_hit_pct", "mean_active_instances",
                "active_instance_seconds", "scale_up_events", "scale_down_events"]
@@ -924,13 +971,17 @@ def write_scaling_outputs(runs, gpu_runs, events, timelines, request_groups, out
         frame.to_csv(f"{output_prefix}_{name}.csv", index=False)
 
     print("\nScaling and cache (mean ± sample SD; n is the number of available runs)")
+    active_intervals = mean_bootstrap_intervals(runs, "Strategy", "mean_active_instances")
     for _, row in aggregated.iterrows():
         entries = []
         for metric in metrics[-5:]:
             n = row[f"{metric}_count"]
             mean, std = row[f"{metric}_mean"], row[f"{metric}_std"]
-            entries.append(f"{metric}={mean:.3f} ± {std:.3f} (n={n})" if n > 1 else
-                           f"{metric}={mean:.3f} (n=1)" if n else f"{metric}=N/A")
+            entry = (f"{metric}={mean:.3f} ± {std:.3f} (n={n})" if n > 1 else
+                     f"{metric}={mean:.3f} (n=1)" if n else f"{metric}=N/A")
+            if metric == "mean_active_instances" and n:
+                entry += f" ({format_bootstrap_ci(active_intervals[row['Strategy']], digits=3)})"
+            entries.append(entry)
         print(f"{row['Strategy']}: {', '.join(entries)}")
 
     if "Experiment" not in runs:
@@ -944,7 +995,7 @@ def write_scaling_outputs(runs, gpu_runs, events, timelines, request_groups, out
         if fixed["Strategy"].nunique() == 1:
             serverful = fixed
     plot_sensitivity(sensitivity, serverful, output_prefix)
-    plot_routing_timelines(sensitivity, timelines, request_groups, output_prefix)
+    plot_routing_timelines(sensitivity, timelines, request_groups, color_map, output_prefix)
 
 
 def plot_sensitivity(runs, serverful, output_prefix):
@@ -955,23 +1006,24 @@ def plot_sensitivity(runs, serverful, output_prefix):
     x = "mean_active_instances"
     labels = {"U100": (4, 1, "left"), "U200": (-4, 4, "right"), "U400": (4, -5, "left"),
               "D20": (3, 5, "left"), "D80": (4, 4, "left")}
-    fig, axes = plt.subplots(1, 2, figsize=(3.5, 1.45), sharex=True)
-    for ax, metric, ylabel, panel in zip(
-        axes, ("ttft_mean_ms", "latency_mean_ms"), ("Mean TTFT (s)", "Mean latency (s)"), ("(a)", "(b)")
-    ):
+    fig, axes = plt.subplots(1, 2, figsize=(SCALING_FIGURE_WIDTH, 1.52), sharex=True)
+    for ax, metric, title in zip(axes, ("ttft_mean_ms", "latency_mean_ms"), ("TTFT", "Latency")):
         paired = runs.dropna(subset=[x, metric])
         groups = paired.groupby("Experiment")[[x, metric]]
         means, deviations = groups.mean(), groups.std()
         for name, configs, marker, color, face, size in sweeps:
             keys = [f"magnet_scaling_{c}" for c in configs if f"magnet_scaling_{c}" in means.index]
-            ax.plot(means.loc[keys, x], means.loc[keys, metric] / 1000, color=color, lw=0.6)
+            if not keys:
+                continue
+            ax.plot(means.loc[keys, x], means.loc[keys, metric] / 1000, color=color)
             for i, key in enumerate(keys):
                 mx, my = means.loc[key]
                 sx, sy = deviations.loc[key]
                 ax.errorbar(mx, my / 1000, xerr=sx if pd.notna(sx) else None,
                             yerr=sy / 1000 if pd.notna(sy) else None,
                             fmt=marker, markersize=size, markerfacecolor=face, color=color,
-                            capsize=1.5, lw=0.7, label=name if i == 0 else None)
+                            capsize=1.5, elinewidth=0.55, capthick=0.55,
+                            label=name if i == 0 else None)
         for key, (mx, my) in means.iterrows():
             label = strategy_label(key)
             dx, dy, align = labels[label]
@@ -980,24 +1032,27 @@ def plot_sensitivity(runs, serverful, output_prefix):
         reference = serverful[metric].dropna() / 1000
         if not reference.empty:
             ax.errorbar(4, reference.mean(), yerr=reference.std() if len(reference) > 1 else None,
-                        fmt="D", color="black", markersize=3, capsize=1.5, lw=0.7, label="Serverful")
-        ax.set(ylabel=ylabel, title=panel)
+                        fmt="D", color="black", markersize=3, capsize=1.5,
+                        elinewidth=0.55, capthick=0.55, label="Serverful")
+        ax.set_title(title)
         ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
         ax.yaxis.set_major_locator(MaxNLocator(nbins=4))
         ax.margins(x=0.13, y=0.14)
+        ax.set_axisbelow(True)
         ax.grid(True, ls="--", lw=0.5, alpha=0.7)
 
     handles, legend_labels = axes[0].get_legend_handles_labels()
-    fig.supxlabel("Mean active instances", y=0.15, fontsize=6)
+    axes[0].set_ylabel("Time (s)")
+    fig.supxlabel("Mean active instances", y=0.15, fontsize=plt.rcParams["axes.labelsize"])
     fig.legend(handles, legend_labels, loc="lower center", bbox_to_anchor=(0.5, 0.035),
                ncol=3, columnspacing=0.7, handlelength=1, handletextpad=0.35,
                borderaxespad=0, borderpad=0)
-    fig.subplots_adjust(left=0.15, right=0.98, bottom=0.31, top=0.87, wspace=0.28)
-    fig.savefig(f"{output_prefix}_scaling_sensitivity.pdf", bbox_inches="tight")
+    fig.subplots_adjust(left=0.07, right=0.98, bottom=0.31, top=0.87, wspace=0.22)
+    fig.savefig(f"{output_prefix}_scaling_sensitivity.pdf")
     plt.close(fig)
 
 
-def plot_routing_timelines(runs, timelines, request_groups, output_prefix):
+def plot_routing_timelines(runs, timelines, request_groups, color_map, output_prefix):
     groups = {}
     for experiment in SENSITIVITY_ORDER:
         rows = runs.loc[runs["Experiment"] == experiment].sort_values("Run")
@@ -1008,38 +1063,43 @@ def plot_routing_timelines(runs, timelines, request_groups, output_prefix):
     if not groups:
         return
 
-    colors = dict(zip(SENSITIVITY_ORDER, COLORBLIND_COLORS[1:]))
-    with PdfPages(f"{output_prefix}_scaling_timeline.pdf") as pdf:
-        for i in range(max(map(len, groups.values()))):
-            selected = {exp: keys[i] for exp, keys in groups.items() if i < len(keys)}
-            fig, axes = plt.subplots(1 + len(selected), 1, sharex=True,
-                                     figsize=(3.5, 0.46 * len(selected) + 0.82),
-                                     gridspec_kw={"height_ratios": [1.32] + [1] * len(selected)})
-            end = max(timelines[key][0][-1] for key in selected.values())
-            arrivals = request_groups[next(iter(selected.values()))]["scheduled_offset_s"].dropna()
-            if not arrivals.empty:
-                bins = np.arange(0, arrivals.max() + TIMELINE_BIN_S, TIMELINE_BIN_S)
-                rates = np.histogram(arrivals, bins)[0] / TIMELINE_BIN_S
-                axes[0].stairs(rates, bins, baseline=None, color="0.25")
-                axes[0].yaxis.set_major_locator(MaxNLocator(nbins=3))
-                end = max(end, bins[-1])
-            axes[0].set_ylabel("Arrivals\n(req/s)")
+    line_width = plt.rcParams["lines.linewidth"]
+    for i in range(max(map(len, groups.values()))):
+        selected = {exp: keys[i] for exp, keys in groups.items() if i < len(keys)}
+        fig, axes = plt.subplots(1 + len(selected), 1, sharex=True,
+                                 figsize=(SCALING_FIGURE_WIDTH, 0.46 * len(selected) + 0.82),
+                                 gridspec_kw={"height_ratios": [1.32] + [1] * len(selected)})
+        end = max(timelines[key][0][-1] for key in selected.values())
+        arrivals = request_groups[next(iter(selected.values()))]["scheduled_offset_s"].dropna()
+        if not arrivals.empty:
+            bins = np.arange(0, arrivals.max() + TIMELINE_BIN_S, TIMELINE_BIN_S)
+            rates = np.histogram(arrivals, bins)[0] / TIMELINE_BIN_S
+            axes[0].stairs(rates, bins, baseline=None, color="0.25", lw=line_width)
+            axes[0].yaxis.set_major_locator(MaxNLocator(nbins=3))
+            end = max(end, bins[-1])
+        for ax, (experiment, key) in zip(axes[1:], selected.items()):
+            times, counts = timelines[key]
+            ax.stairs(counts, times, baseline=None, color=color_map[experiment], lw=line_width)
+            ax.set(ylim=(0.55, 4.45), yticks=[1, 2, 3, 4])
+            ax.text(0.99, 0.13, strategy_label(experiment), transform=ax.transAxes,
+                    ha="right", va="bottom")
 
-            for ax, (experiment, key) in zip(axes[1:], selected.items()):
-                times, counts = timelines[key]
-                ax.stairs(counts, times, baseline=None, color=colors[experiment], lw=1.0)
-                ax.set(ylim=(0.55, 4.45), yticks=[1, 2, 3, 4])
-                ax.text(0.99, 0.13, strategy_label(experiment), transform=ax.transAxes,
-                        ha="right", va="bottom")
-
-            axes[-1].set(xlabel="Time from replay start (s)", xlim=(0, end * 1.12))
-            fig.text(0.018, 0.43, "Active instances", rotation=90, va="center")
-            for ax in axes:
-                ax.grid(True, ls="--", lw=0.4, alpha=0.6)
-            axes[-1].xaxis.set_major_locator(MaxNLocator(nbins=6, integer=True))
-            fig.subplots_adjust(left=0.15, right=0.99, bottom=0.12, top=0.99, hspace=0.08)
-            pdf.savefig(fig, bbox_inches="tight", pad_inches=0.03)
-            plt.close(fig)
+        axes[-1].set(xlabel="Time (s)", xlim=(0, end * 1.12))
+        for ax in axes:
+            ax.set_axisbelow(True)
+            ax.grid(True, ls="--", lw=0.5, alpha=0.7)
+        axes[-1].xaxis.set_major_locator(MaxNLocator(nbins=6, integer=True))
+        fig.subplots_adjust(left=0.116, right=0.985, bottom=0.097, top=0.976, hspace=0.08)
+        arrival_panel = axes[0].get_position()
+        active_top = axes[1].get_position().y1
+        active_bottom = axes[-1].get_position().y0
+        fig.text(0.035, (arrival_panel.y0 + arrival_panel.y1) / 2, "Arrivals\n(req/s)",
+                 rotation=90, ha="center", va="center", multialignment="center")
+        fig.text(0.035, (active_top + active_bottom) / 2, "Active instances",
+                 rotation=90, ha="center", va="center")
+        out_path = f"{output_prefix}_scaling_timeline_run{i + 1}.pdf"
+        fig.savefig(out_path)
+        plt.close(fig)
 
 
 if __name__ == "__main__":
