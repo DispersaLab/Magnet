@@ -389,7 +389,7 @@ def figure_ecdf(runs: list, function: str, out_path: str, logx: bool = False) ->
         axes[i].set_ylabel("CDF")
 
     styles = [series_style(k, order) for k in order]
-    fig.suptitle("ECDF — End-to-end Latency")
+    #fig.suptitle("ECDF — End-to-end Latency")
     fig.supxlabel("Time (s)", y=0.2)
     handles = [plt.Line2D([0], [0], color=s["color"], linestyle=s["linestyle"], lw=1.5)
                for s in styles]

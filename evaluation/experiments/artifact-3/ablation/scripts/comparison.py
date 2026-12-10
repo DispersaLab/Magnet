@@ -2,7 +2,7 @@
 import pandas as pd
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
-from matplotlib.ticker import MaxNLocator
+from matplotlib.ticker import FuncFormatter, MaxNLocator
 import seaborn as sns
 import numpy as np
 import os
@@ -283,9 +283,9 @@ def plot_ecdf_combined(requests_df, color_map, output_path):
     base_w, _ = plt.rcParams['figure.figsize']
     fig, (ax_ttft, ax_lat) = plt.subplots(1, 2, figsize=(base_w, 1.20), sharey=True)
 
-    for col, xlabel, ax in [
-        ('ttft_ms',    'TTFT (s)',    ax_ttft),
-        ('latency_ms', 'Latency (s)', ax_lat),
+    for col, xlabel, ax, linthresh in [
+        ('ttft_ms',    'TTFT (s)',    ax_ttft, 0.01),
+        ('latency_ms', 'Latency (s)', ax_lat,  0.1),
     ]:
         for strat in strategies:
             if col not in requests_df.columns:
@@ -297,7 +297,9 @@ def plot_ecdf_combined(requests_df, color_map, output_path):
             y = np.arange(1, len(x) + 1) / len(x)
             ax.plot(x, y, color=color_map[strat], label=strat, lw=1.0)
         ax.set_xlabel(xlabel)
-        ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
+        ax.set_xscale('symlog', linthresh=linthresh, linscale=0.25)
+        ax.set_xlim(left=0)
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda value, _: f'{value:g}' if value else ''))
         ax.grid(True, axis='y', ls='--', lw=0.5, alpha=0.7)
         for spine in ax.spines.values():
             spine.set_linewidth(0.65)

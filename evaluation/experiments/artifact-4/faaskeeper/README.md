@@ -70,7 +70,7 @@ spelling and always means `run_sweep.sh`.
 ### Experiment 1 — constant-rate saturation across batch sizes
 
 `scripts/run_sweep_constant.sh`. A rate ladder at constant rate produces, per batch size, one
-push-only saturation curve, against a single push & pull curve. Defaults: rates 70→140,
+push-only saturation curve, against a single push & pull curve. Defaults: rates 70--140,
 push-only at batch 16/32/64, push & pull fixed at 64, 64 sessions, 60 s per point, 3 repeats,
 output in `logs_sweep_constant/`.
 
