@@ -173,7 +173,7 @@ run_experiment() {
         --model "openai/gpt-oss-20b" \
         --rate-type constant \
         --rate 50 \
-        --output-path "${RES_DIR}/window_0.csv" \
+        --output-path "${RES_DIR}/window_0.json" \
         --random-seed 42 \
         --data "${EXP_DIR}/data/processed_toolagent_trace.csv" \
         --data-sampler random \

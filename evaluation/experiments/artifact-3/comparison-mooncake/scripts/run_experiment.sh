@@ -53,7 +53,7 @@ guidellm benchmark \
   --model "${MODEL_NAME}" \
   --rate-type constant \
   --rate "${RATE}" \
-  --output-path "${RESULTS_DIR}/window_0.csv" \
+  --output-path "${RESULTS_DIR}/window_0.json" \
   --random-seed "${RANDOM_SEED}" \
   --data "${DATASET_PATH}" \
   --data-sampler random \

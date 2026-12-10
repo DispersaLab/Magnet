@@ -10,13 +10,13 @@ from comparison import load_all_results, load_metrics_for_lbr, prepare_data
 
 
 def load_runs(root_dir):
-    """Load one row per Mooncake run from GuideLLM's window_0.csv."""
+    """Load one row per Mooncake run from a GuideLLM report."""
     runs = load_all_results(root_dir)
     duplicate_runs = runs.duplicated(subset=["Strategy", "Run"], keep=False)
     invalid = runs.loc[duplicate_runs | runs["window_id"].ne(0), ["Strategy", "Run"]]
     if not invalid.empty:
         job = invalid.iloc[0]
-        raise ValueError(f"{job['Strategy']}/{job['Run']}: expected one row from window_0.csv")
+        raise ValueError(f"{job['Strategy']}/{job['Run']}: expected one row for window 0")
     runs = prepare_data(runs).set_index(["Strategy", "Run"]).sort_index()
     successful = runs["Successful Requests"]
     runs["Latency (s)"] = runs["Total Request latency mean"].where(successful > 0)

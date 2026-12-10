@@ -637,7 +637,7 @@ def analyze_directory(root_dir, output_prefix):
     print_request_percentiles(requests_df, strategies)
     print_scheduled_summary(scheduled_runs)
     print_cache_hit_summary(cache_stats, strategies)
-    write_scaling_outputs(run_metrics, gpu_runs, events, timelines, request_groups, color_map, output_prefix)
+    write_scaling_outputs(run_metrics, timelines, request_groups, color_map, output_prefix)
 
 
 def print_request_percentiles(requests, strategies):
@@ -957,18 +957,12 @@ def format_bootstrap_ci(interval, digits):
     return f"95% bootstrap CI [{lower:.{digits}f}, {upper:.{digits}f}]"
 
 
-def write_scaling_outputs(runs, gpu_runs, events, timelines, request_groups, color_map, output_prefix):
+def write_scaling_outputs(runs, timelines, request_groups, color_map, output_prefix):
     metrics = ["rps", "ttft_mean_ms", "latency_mean_ms", "success_pct", "scheduled_latency_s",
                "scheduled_ttft_ms", "dispatch_delay_ms", "cache_hit_pct", "mean_active_instances",
                "active_instance_seconds", "scale_up_events", "scale_down_events"]
     runs = runs.reindex(columns=[*runs.columns, *[m for m in metrics if m not in runs]])
     aggregated = summarize(runs, ["Strategy"], metrics)
-    gpu_agg = summarize(gpu_runs, ["Strategy", "GPU_ID"], GPU_METRICS)
-    for name, frame in (
-        ("scaling_runs", runs), ("scaling_summary", aggregated), ("scaling_events", events),
-        ("gpu_runs", gpu_runs), ("gpu_summary", gpu_agg),
-    ):
-        frame.to_csv(f"{output_prefix}_{name}.csv", index=False)
 
     print("\nScaling and cache (mean ± sample SD; n is the number of available runs)")
     active_intervals = mean_bootstrap_intervals(runs, "Strategy", "mean_active_instances")

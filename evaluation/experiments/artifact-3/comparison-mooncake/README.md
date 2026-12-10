@@ -223,19 +223,19 @@ The `job_xxxx/` folders are generated directly by the benchmark — just copy th
 results/
 ├── magnet/
 │   └── job_xxxx/
-│       ├── window_0.csv
+│       ├── window_0.json
 │       └── metrics_<N>/        # per-instance Usagi --metrics logs (N = 1..4)
 ├── vllm_router_rr/
 │   └── job_xxxx/
-│       ├── window_0.csv
+│       ├── window_0.json
 │       └── metrics_<N>/
 ├── vllm_router_cache_aware/
 │   └── job_xxxx/
-│       ├── window_0.csv
+│       ├── window_0.json
 │       └── metrics_<N>/
 └── vllm_router_precise/
     └── job_xxxx/
-        ├── window_0.csv
+        ├── window_0.json
         └── metrics_<N>/
 ```
 

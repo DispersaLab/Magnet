@@ -105,6 +105,23 @@ run_experiment() {
     echo "[$EXP_ID] Waiting for servers to initialize..."
     sleep 120
 
+    # ── GPU monitors ─────────────────────────────────────────────────────────────
+    echo "[$EXP_ID] Starting GPU monitors..."
+    local GPU_PIDS=()
+    for i in 1 2 3 4; do
+        local _S=$(eval echo \$S$i)
+        srun --nodes=1 --ntasks=1 -w ${_S} \
+          --error=logs/gpu_monitor_${i}_${LOG_SUFFIX}.err --overlap \
+          --environment=${EXP_DIR}/docker/usagi-ngc.toml \
+          bash -c '
+            for gpu in 0 1 2 3; do
+                gpu-monitor "$gpu" > "${1}/gpu_metrics_${2}_${gpu}.csv" &
+            done
+            wait
+          ' _ "${RES_DIR}" "$i" &
+        GPU_PIDS+=("$!")
+    done
+
     # ── Start magnet router ─────────────────────────────────────────────
     echo "[$EXP_ID] Starting magnet on ${ROUTER}..."
     srun --nodes=1 --ntasks=1 -w ${ROUTER} \
@@ -140,7 +157,7 @@ run_experiment() {
 
     if [ $READY -eq 0 ]; then
         echo "[$EXP_ID] ERROR: Router failed to start."
-        kill $ROUTER_PID $PID_1 $PID_2 $PID_3 $PID_4 2>/dev/null
+        kill $ROUTER_PID $PID_1 $PID_2 $PID_3 $PID_4 "${GPU_PIDS[@]}" 2>/dev/null
         return 1
     fi
     echo "[$EXP_ID] Router is ready!"
@@ -156,11 +173,13 @@ run_experiment() {
         --model "openai/gpt-oss-20b" \
         --rate-type constant \
         --rate 50 \
-        --output-path "${RES_DIR}/window_0.csv" \
+        --output-path "${RES_DIR}/window_0.json" \
         --random-seed 42 \
         --data "${EXP_DIR}/data/processed_toolagent_trace.csv" \
         --data-sampler random \
         --data-args '{"prompt_column": "prompt", "output_tokens_count_column": "output_tokens_count"}'
+
+    sleep 2  # Allow the 1 Hz GPU monitors to sample past the benchmark end.
 
     echo "[$EXP_ID] Benchmark completed. Fetching magnet metrics..."
     local METRICS_CSV="${EXP_DIR}/results/magnet_metrics.csv"
@@ -184,8 +203,8 @@ run_experiment() {
     fi
 
     echo "[$EXP_ID] Stopping services..."
-    kill $ROUTER_PID $PID_1 $PID_2 $PID_3 $PID_4 2>/dev/null
-    wait $ROUTER_PID $PID_1 $PID_2 $PID_3 $PID_4 2>/dev/null
+    kill $ROUTER_PID $PID_1 $PID_2 $PID_3 $PID_4 "${GPU_PIDS[@]}" 2>/dev/null
+    wait $ROUTER_PID $PID_1 $PID_2 $PID_3 $PID_4 "${GPU_PIDS[@]}" 2>/dev/null
     echo "[$EXP_ID] Done."
 }
 

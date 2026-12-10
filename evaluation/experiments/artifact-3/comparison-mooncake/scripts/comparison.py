@@ -55,26 +55,73 @@ def iter_runs(root_dir):
                 yield strategy, run, run_path
 
 
-def load_all_results(root_dir):
+def load_guidellm_window(path, include_scheduled):
+    with open(path) as f:
+        benchmarks = json.load(f)["benchmarks"]
+
+    rows = []
+    for benchmark in benchmarks:
+        metrics = benchmark["metrics"]
+        counts = benchmark["run_stats"]["requests_made"]
+        strategy = benchmark["args"]["strategy"]
+        row = {
+            "Name": f"{strategy['type_']}@{strategy['rate']:.2f}",
+            "Total Requests": counts["total"],
+            "Errored Requests": counts["errored"],
+            "Incomplete Requests": counts["incomplete"],
+        }
+        for label, key in (
+            ("Requests per second", "requests_per_second"),
+            ("Tokens per second", "tokens_per_second"),
+            ("Time to first token ms", "time_to_first_token_ms"),
+            ("Request latency", "request_latency"),
+            ("Inter token latency ms", "inter_token_latency_ms"),
+            ("Time per output token ms", "time_per_output_token_ms"),
+        ):
+            distribution = metrics[key]["total"]
+            row[f"Total {label} mean"] = distribution["mean"]
+            row[f"Total {label} std dev"] = distribution["std_dev"]
+        if include_scheduled:
+            times = (
+                (r.get("start_time"), r.get("end_time"),
+                 (r.get("scheduler_info") or {}).get("targeted_start_time"),
+                 r.get("time_to_first_token_ms"))
+                for r in benchmark.get("requests", {}).get("successful", [])
+            )
+            row.update(scheduled_run_metrics(
+                times, counts["successful"], metrics["time_to_first_token_ms"]["successful"]["count"],
+            ))
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def load_all_results(root_dir, include_scheduled=False):
     dataframes = []
     if not os.path.isdir(root_dir):
         raise NotADirectoryError(f"Directory {root_dir} not found.")
 
     for strategy, run_job, run_path in iter_runs(root_dir):
-        csv_files = glob.glob(os.path.join(run_path, "window_*.csv"))
-        for csv_file in csv_files:
+        # If both reports are present, use the JSON report for that window.
+        windows = {
+            os.path.splitext(path)[0]: path
+            for extension in ("csv", "json")
+            for path in glob.glob(os.path.join(run_path, f"window_*.{extension}"))
+        }
+        for stem, path in sorted(windows.items()):
             try:
-                df = pd.read_csv(csv_file)
-                w_id = int(os.path.basename(csv_file).replace("window_", "").replace(".csv", ""))
-                df['window_id'] = w_id
-                df['Strategy'] = strategy
-                df['Run'] = run_job
+                w_id = int(os.path.basename(stem).removeprefix("window_"))
+                df = (load_guidellm_window(path, include_scheduled)
+                      if path.endswith(".json") else pd.read_csv(path))
+                df["window_id"] = w_id
+                df["Strategy"] = strategy
+                df["Run"] = run_job
                 dataframes.append(df)
-            except Exception as e:
-                print(f"Warning: Could not load {csv_file}: {e}")
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                print(f"Warning: Could not load {path}: {error}")
     if not dataframes:
-        raise ValueError(f"No window_*.csv files found in {root_dir}.")
+        raise ValueError(f"No window_*.json or window_*.csv files found in {root_dir}.")
     return pd.concat(dataframes, ignore_index=True)
+
 
 def prepare_data(df):
     cols = ['Total Requests per second mean', 'Total Tokens per second mean',
@@ -432,7 +479,7 @@ def plot_load_ratio(lbr_df, color_map, output_path):
 
 def analyze_directory(root_dir, output_prefix="comparison"):
     print(f"Loading and processing data from {root_dir}...")
-    df_raw = prepare_data(load_all_results(root_dir))
+    df_raw = prepare_data(load_all_results(root_dir, include_scheduled=True))
     run_paths = {(strategy, run): path for strategy, run, path in iter_runs(root_dir)}
     df_agg = aggregate_across_runs(df_raw).sort_values(['Strategy', 'window_id'])
     strategies = sorted(df_agg['Strategy'].unique())
@@ -643,21 +690,9 @@ def analyze_directory(root_dir, output_prefix="comparison"):
     for (strategy, run), windows in df_raw.groupby(['Strategy', 'Run']):
         metrics = {}
         if windows['window_id'].tolist() == [0]:
-            path = os.path.join(run_paths[strategy, run], "window_0.json")
-            try:
-                with open(path) as f:
-                    b = json.load(f)['benchmarks'][0]
-                times = (
-                    (r['start_time'], r['end_time'],
-                     r['scheduler_info'].get('targeted_start_time'), r['time_to_first_token_ms'])
-                    for r in b['requests']['successful']
-                )
-                metrics = scheduled_run_metrics(
-                    times, windows['Successful Requests'].iat[0],
-                    b['metrics']['time_to_first_token_ms']['successful']['count'],
-                )
-            except (OSError, ValueError, KeyError, IndexError, TypeError):
-                pass
+            metrics = windows.iloc[0].reindex([
+                "scheduled_latency_s", "dispatch_delay_ms", "scheduled_ttft_ms",
+            ]).to_dict()
         scheduled_runs.append({'Strategy': strategy, 'Run': run, **metrics})
     print_scheduled_summary(pd.DataFrame(scheduled_runs))
     print("\nGPU utilization in the Usagi request interval (mean / sample SD / n)")
