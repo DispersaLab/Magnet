@@ -44,13 +44,13 @@ mv processed_toolagent_trace.csv ../../experiments/artifact-3/comparison-mooncak
 All strategies use the same Usagi server configuration. On each of the 4 **server nodes**, define the following parameters.
 
 ```bash
-export ENGINE="vllm-async"
-export STORAGE_PATH="path/to/save/the/model"
+ENGINE="vllm-async"
+STORAGE_PATH="path/to/save/the/model"
 RESULTS_DIR="path/to/results"
 ROUTER_IP="<ip-of-router>"
 MODEL_NAME="openai/gpt-oss-20b"
 ROUTER_PORT=8080
-export PYTHONHASHSEED="42"
+PYTHONHASHSEED="42"
 N=1  # Change to 2, 3, 4 for each server node
 ```
 
