@@ -305,3 +305,14 @@ python3 scripts/comparison.py <root_dir> --output <output_prefix> --bucket <buck
 | `--bucket` | `10s`        | Time bucket for timeline plots: `1s`, `10s`, `5m`    |
 
 With SciPy 1.15 or later, run `python3 scripts/statistical_significance.py <root_dir> --magnet magnet` on the same results directory to compare Magnet against each baseline using two-sided Welch tests with Holm-adjusted p-values and 95% bootstrap confidence intervals for relative changes.
+
+### SLO Attainment
+
+[scripts/slo_attainment.py](scripts/slo_attainment.py) compares joint TTFT and TPOT attainment on both workloads. 
+
+```bash
+python3 scripts/slo_attainment.py /path/to/chatalpaca/results /path/to/mooncake/results \
+  --ttft-ms 250 --tpot-ms 100 --alpha 8 4 2 1 0.5 0.25 0.125
+```
+
+The example shows the default thresholds and scales. 

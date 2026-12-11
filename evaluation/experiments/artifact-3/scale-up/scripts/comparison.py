@@ -156,9 +156,12 @@ def print_cache_hit_summary(cache_stats, strategies):
 
 
 def plot_ecdf_with_cache(requests, cache_stats, strategies, color_map, output_path):
-    fig = plt.figure(figsize=(3.56, 2.33))
-    grid = fig.add_gridspec(2, 2, left=0.10, right=0.98, bottom=0.16, top=0.965,
-                            height_ratios=(1, 1.02), wspace=0.12, hspace=0.35)
+    ecdf_height, cache_height = 0.7032, 0.80
+    bottom, top, hspace = 0.16, 0.965, 0.35
+    height = (ecdf_height + cache_height) * (1 + hspace / 2) / (top - bottom)
+    fig = plt.figure(figsize=(3.5, height))
+    grid = fig.add_gridspec(2, 2, left=0.095, right=0.917, bottom=bottom, top=top,
+                            height_ratios=(ecdf_height, cache_height), wspace=0.10, hspace=hspace)
     ax_ttft = fig.add_subplot(grid[0, 0])
     ax_lat = fig.add_subplot(grid[0, 1])
     ax_cache = fig.add_subplot(grid[1, :])
@@ -1078,17 +1081,17 @@ def plot_routing_timelines(runs, timelines, request_groups, color_map, output_pr
             ax.text(0.99, 0.13, strategy_label(experiment), transform=ax.transAxes,
                     ha="right", va="bottom")
 
-        axes[-1].set(xlabel="Time (s)", xlim=(0, end * 1.12))
+        axes[-1].set(xlabel="Time (s)", xlim=(0, end))
         for ax in axes:
             ax.set_axisbelow(True)
             ax.grid(True, ls="--", lw=0.5, alpha=0.7)
         axes[-1].xaxis.set_major_locator(MaxNLocator(nbins=6, integer=True))
-        fig.subplots_adjust(left=0.116, right=0.985, bottom=0.097, top=0.976, hspace=0.08)
+        fig.subplots_adjust(left=0.102, right=0.985, bottom=0.097, top=0.976, hspace=0.08)
         arrival_panel = axes[0].get_position()
         active_top = axes[1].get_position().y1
         active_bottom = axes[-1].get_position().y0
-        fig.text(0.035, (arrival_panel.y0 + arrival_panel.y1) / 2, "Arrivals\n(req/s)",
-                 rotation=90, ha="center", va="center", multialignment="center")
+        fig.text(0.035, (arrival_panel.y0 + arrival_panel.y1) / 2, "Arrivals (req/s)",
+                 rotation=90, ha="center", va="center")
         fig.text(0.035, (active_top + active_bottom) / 2, "Active instances",
                  rotation=90, ha="center", va="center")
         out_path = f"{output_prefix}_scaling_timeline_run{i + 1}.pdf"

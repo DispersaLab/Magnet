@@ -67,7 +67,7 @@ scripts/launch_experiments.sh
 To submit an individual configuration, use its job script. For example, U200:
 
 ```bash
-sbatch --parsable -Aa-g200 -p normal scripts/run_job_magnet_scaling_u200.sh
+sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet_scaling_u200.sh
 ```
 
 ## Analyse and Plot the Data

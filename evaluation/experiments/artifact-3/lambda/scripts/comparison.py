@@ -222,20 +222,25 @@ def analyze_directory(root_dir, output_prefix="comparison"):
     fig.savefig(f'{output_prefix}_throughput_combined.pdf'); plt.close()
 
     # 2. Combined Latency + TTFT Figure (Shaded Bands)
-    fig, (ax_l, ax_tt) = plt.subplots(1, 2, figsize=(3.5, 1.6))
+    base_w, _ = plt.rcParams['figure.figsize']
+    fig, (ax_l, ax_tt) = plt.subplots(1, 2, figsize=(base_w, 1.35))
     plot_cfg = [
-        (ax_l, 'Total Request latency mean', 'Total Request latency std dev', 'Time (s)', 'Latency', 'x'),
-        (ax_tt, 'Total Time to first token ms mean', 'Total Time to first token ms std dev', 'Time (ms)', 'TTFT', 'o'),
+        (ax_l, 'Total Request latency mean', 'Total Request latency std dev', 'Time (s)', 'Latency', 'x', 1),
+        (ax_tt, 'Total Time to first token ms mean', 'Total Time to first token ms std dev', '', 'TTFT', 'o', 1000),
     ]
-    for ax, m, s, yl, t, mark in plot_cfg:
+    for ax, m, s, yl, t, mark, divisor in plot_cfg:
         for strat in strategies:
             d = df_agg[df_agg['Strategy'] == strat]
-            ax.plot(d['window_id'], d[m], marker=mark, color=color_map[strat])
-            ax.fill_between(d['window_id'], d[m]-d[s], d[m]+d[s], alpha=0.2, color=color_map[strat], lw=0)
+            mean, sd = d[m] / divisor, d[s] / divisor
+            ax.plot(d['window_id'], mean, marker=mark, color=color_map[strat])
+            ax.fill_between(d['window_id'], mean - sd, mean + sd, alpha=0.2, color=color_map[strat], lw=0)
         style_ax(ax, 'Turn', yl, t)
-    fig.legend(handles, strategies, loc='lower center', bbox_to_anchor=(0.5, 0.02),
-               ncol=len(strategies), fontsize=7, columnspacing=0.5, frameon=False)
-    fig.tight_layout(rect=[0, 0.15, 1, 1]); fig.savefig(f'{output_prefix}_latency_ttft.pdf', bbox_inches='tight'); plt.close()
+    fig.legend(handles, strategies, loc='lower center', bbox_to_anchor=(0.5, 0.015),
+               ncol=len(strategies), fontsize=7, columnspacing=0.5, frameon=False,
+               handlelength=1.15, handletextpad=0.4, borderaxespad=0)
+    fig.subplots_adjust(left=0.095, right=0.917, bottom=0.335, top=0.856, wspace=0.10)
+    fig.savefig(f'{output_prefix}_latency_ttft.pdf')
+    plt.close(fig)
 
     # 3. TPOT Figure (Shaded Bands)
     fig, ax_tp = plt.subplots(1, 1, figsize=(3.5, 2.0))
