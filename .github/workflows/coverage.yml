@@ -12,14 +12,14 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: nightly
+          toolchain: nightly-2026-07-23
           components: llvm-tools-preview
 
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
 
       - name: Generate code coverage
-        run: cargo llvm-cov --workspace --exclude least-loaded --exclude round-robin --exclude post-storage-affinity --lcov --output-path lcov.info --ignore-filename-regex 'api/|main\.rs|executor\.rs|transport/|affinity/wasm/|utils/http\.rs'
+        run: cargo llvm-cov --locked --no-default-features --workspace --exclude least-loaded --exclude round-robin --exclude post-storage-affinity --lcov --output-path lcov.info --ignore-filename-regex 'api/|main\.rs|executor\.rs|transport/|affinity/wasm/|utils/http\.rs'
         working-directory: magnet
 
       - name: Upload coverage report to Codecov
