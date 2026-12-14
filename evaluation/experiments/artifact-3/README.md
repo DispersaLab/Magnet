@@ -38,7 +38,8 @@ Ablates Magnet's routing components to isolate the contribution of each design c
 Evaluates Magnet's sensitivity to the load-penalty hyperparameter on a multi-turn ChatAlpaca workload, holding all other parameters fixed.
 
 - **Workload**: ChatAlpaca (20k conversations, 4 shards), constant 235 req/s
-- **Configurations**: Magnet with load-penalty in {0.01, 0.10, 0.5, 1.0}
+- **Configurations**: Magnet with load-penalty in {0.01, 0.10, 0.5, 1.0} (Table 5)
+- **Optional**: λ = 0 via [a standalone Slurm launcher](lambda/scripts/run_job_magnet_lambda0.sh)
 - **Output**: per-turn TTFT, TPOT, end-to-end latency, throughput
 
 ### 5. [Scale-up Scenario](scale-up/README.md)

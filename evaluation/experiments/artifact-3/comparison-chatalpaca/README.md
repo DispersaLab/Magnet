@@ -10,7 +10,7 @@ This artifact provides guidelines to reproduce the comparison presented in Secti
 - Magnet (see [magnet/README.md](../../../../magnet/README.md))
 - llm-kvcache-affinity plugin (see [code/llm-kvcache-affinity/README.md](../../../code/llm-kvcache-affinity/README.md))
 - Load Generator (see [code/load-generator/README.md](../../../code/load-generator/README.md))
-- vLLM Router 0.1.12 for Round Robin, Cache Aware, and Consistent Hash (see [dependencies/vllm-router/README.md](../../../dependencies/vllm-router/README.md))
+- vLLM Router 0.1.12 for Round Robin, Cache Aware, and Session Aware (see [dependencies/vllm-router/README.md](../../../dependencies/vllm-router/README.md))
 - vLLM Router 0.1.17 for KV Aware (see [dependencies/vllm-router-0.1.17/README.md](../../../dependencies/vllm-router-0.1.17/README.md))
 - vLLM Router Proxy (see [code/vllm-router-proxy/README.md](../../../code/vllm-router-proxy/README.md))
 
@@ -223,9 +223,9 @@ vllm-router \
 
 On the **client node**, run `./scripts/run_experiment.sh` as described above.
 
-## Workflow - vLLM Router Consistent Hash
+## Workflow - vLLM Router Session Aware (SA)
 
-This experiment requires an additional **proxy node** that provides per-conversation session stickiness. Set `PROXY_PORT=8081` on the proxy node.
+Session Aware uses the router's `consistent_hash` policy with a **proxy node** that sets `X-Session-ID` from the first user prompt. Set `PROXY_PORT=8081` on the proxy node.
 
 On the **router node**:
 
