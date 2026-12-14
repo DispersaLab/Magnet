@@ -221,7 +221,7 @@ The `job_xxxx/` folders are generated directly by the benchmark — just copy th
 
 ```text
 results/
-├── magnet/
+├── magnet_lp_0.01/
 │   └── job_xxxx/
 │       ├── window_0.json
 │       └── metrics_<N>/        # per-instance Usagi --metrics logs (N = 1..4)
@@ -252,11 +252,11 @@ python3 scripts/comparison.py <root_dir> --output <output_prefix>
 | `root_dir` | *(required)* | Root directory containing `strategy/run/` subfolders  |
 | `--output` | `comparison` | Prefix for all output files                           |
 
-With SciPy 1.15 or later, run `python3 scripts/statistical_significance.py <root_dir> --magnet magnet` on the same results directory to compare Magnet against each baseline using two-sided Welch tests with Holm-adjusted p-values and 95% bootstrap confidence intervals for relative changes.
+With SciPy 1.15 or later, run `python3 scripts/statistical_significance.py <root_dir> --magnet magnet_lp_0.01` on the same results directory to compare Magnet against each baseline using two-sided Welch tests with Holm-adjusted p-values and 95% bootstrap confidence intervals for relative changes.
 
 ### SLO Attainment
 
-[scripts/slo_attainment.py](scripts/slo_attainment.py) compares joint TTFT and TPOT attainment on both workloads. 
+[scripts/slo_attainment.py](scripts/slo_attainment.py) compares joint TTFT and TPOT attainment on both workloads. Use the ChatAlpaca results root with `requests.csv` and the Mooncake results root with `window_0.json` in each `job_*/` directory.
 
 ```bash
 python3 scripts/slo_attainment.py /path/to/chatalpaca/results /path/to/mooncake/results \

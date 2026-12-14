@@ -71,7 +71,9 @@ usagi \
   --max-num-seqs 512 \
   --max-num-batched-tokens 8192 \
   --prefix-caching-hash-algo "sha256_cbor" \
-  --kv-events-config '{"enable_kv_cache_events": true, "replay_endpoint": "tcp://*:5558"}' &
+  --kv-events-config '{"enable_kv_cache_events": true, "replay_endpoint": "tcp://*:5558"}' \
+  --metrics \
+  --metrics-dir "${RESULTS_DIR}/metrics_${N}/" &
 ```
 
 > **Only Push variants:** set `SCHEDULER_PULL=false` in the environment before starting Usagi for both Only Push experiments.
@@ -217,19 +219,19 @@ The `job_xxxx/` folders are generated directly by the benchmark — just copy th
 
 ```text
 results/
-├── hybrid_ll/
+├── ablation_hybrid_ll/
 │   └── job_xxxx/
 │       ├── window_0.json
 │       └── metrics_<N>/        # per-instance Usagi --metrics logs (N = 1..4)
-├── hybrid_precise/
+├── ablation_hybrid_precise_lp_0.01/
 │   └── job_xxxx/
 │       ├── window_0.json
 │       └── metrics_<N>/
-├── only_push_ll/
+├── ablation_only_push_ll/
 │   └── job_xxxx/
 │       ├── window_0.json
 │       └── metrics_<N>/
-└── only_push_precise/
+└── ablation_only_push_precise_lp_0.01/
     └── job_xxxx/
         ├── window_0.json
         └── metrics_<N>/

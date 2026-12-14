@@ -7,7 +7,7 @@ This artifact contains the experiments presented in Section V of the paper, eval
 > **Runtime overhead profiling:** for a companion study measuring magnet's own memory/CPU
 > overhead (DHAT heap profiling, Valgrind Massif, hotpath/wasmtime CPU profiling) on the
 > Mooncake and ChatAlpaca workloads below, see
-> [Artifact 3 — Runtime Overhead Profiling](../artifact-3-profiling/comparison-mooncake/README.md).
+> [Artifact 3 — Runtime Overhead Profiling](../artifact-3-profiling/README.md).
 
 ### 1. [Comparison — ChatAlpaca Trace](comparison-chatalpaca/README.md)
 
@@ -15,7 +15,7 @@ Compares Magnet against vLLM Router on a multi-turn conversational workload (Cha
 
 - **Workload**: ChatAlpaca multi-turn trace, Servegen m-mid arrival rates
 - **Configurations**: Magnet, vLLM Router routing policies
-- **Output**: per-window TTFT, TPOT, end-to-end latency, throughput, KV cache hit rate
+- **Output**: per-run TTFT, TPOT, end-to-end latency, throughput, KV cache hit rate
 
 ### 2. [Comparison — Mooncake Tool&Agent Trace](comparison-mooncake/README.md)
 
@@ -23,7 +23,7 @@ Compares Magnet against vLLM Router on an agentic workload (Mooncake Tool&Agent 
 
 - **Workload**: Mooncake Tool&Agent trace (`processed_toolagent_trace.csv`), constant 50 req/s
 - **Configurations**: Magnet, vLLM Router routing policies
-- **Output**: per-turn latency, throughput, KV cache efficiency
+- **Output**: per-run latency, throughput, KV cache efficiency
 
 ### 3. [Ablation Study](ablation/README.md)
 
@@ -31,7 +31,7 @@ Ablates Magnet's routing components to isolate the contribution of each design c
 
 - **Workload**: Mooncake Tool&Agent trace, constant 50 req/s
 - **Configurations**: Magnet variants with individual components enabled or disabled
-- **Output**: per-turn latency and throughput across ablated configurations
+- **Output**: per-run latency and throughput across ablated configurations
 
 ### 4. [Lambda (Load Penalty) Sensitivity](lambda/README.md)
 

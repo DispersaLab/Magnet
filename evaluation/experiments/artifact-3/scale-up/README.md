@@ -213,7 +213,10 @@ results/
     └── job_xxxx/
         ├── summary.csv
         ├── requests.csv
-        └── metrics_<N>/
+        ├── metrics_<N>/          # per-instance Usagi request metrics
+        ├── gpu_metrics_<N>.csv   # for GPU utilization
+        ├── benchmark-window.csv  # scaling runs only
+        └── router.err             # scaling runs only
 ```
 
 To compare across multiple independent runs, add more `job_xxxx/` folders (one per run) under each configuration folder.

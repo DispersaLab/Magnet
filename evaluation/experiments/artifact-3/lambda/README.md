@@ -137,7 +137,7 @@ On the **client node**, set `ROUTER_IP` and `RESULTS_DIR`, then run from the `la
 python3 scripts/run_benchmark_multiturn.py \
   --server "http://${ROUTER_IP}:${ROUTER_PORT}/api" \
   --output-dir "${RESULTS_DIR}" \
-  --base-dir "datasets/chatalpaca/dataset_tmp/" \
+  --base-dir "data/dataset_tmp/" \
   --trace-csv "data/windows_summary-constant.csv"
 ```
 

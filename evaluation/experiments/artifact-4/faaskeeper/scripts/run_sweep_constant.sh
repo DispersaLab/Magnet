@@ -10,7 +10,7 @@
 #   --sessions           <n>       sessions, also max-in-flight (default: 64)
 #   --duration           <sec>     per-run measurement window   (default: 60)
 #   --payload-size       <bytes>   node payload                 (default: 65536)
-#   --repeats            <n>       repeats of the whole sweep   (default: 3)
+#   --repeats            <n>       repeats of the whole sweep   (default: 7)
 #   --logs-dir           <dir>     where runs land              (default: logs_sweep_constant)
 #   --skip-reset                   do not reset the deployment at all
 #

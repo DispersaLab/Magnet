@@ -59,8 +59,8 @@ bash scripts/run_remote_loadgen.sh --function writer --pull false \
     --rate 1 --duration 30 --skip-reset \
     --ec2-host <ip> --ec2-key scripts/<key>.pem
 
-# 3. an experiment (see below), generator in-region
-bash scripts/run_remote_loadgen.sh --sweep-script run_sweep_constant.sh --skip-reset \
+# 3. reproduce the Writer sweep presented in the manuscript, generator in-region
+bash scripts/run_remote_loadgen.sh --sweep-script run_sweep_constant.sh --repeats 10 --skip-reset \
     --ec2-host <ip> --ec2-key scripts/<key>.pem
 ```
 
@@ -71,8 +71,9 @@ spelling and always means `run_sweep.sh`.
 
 `scripts/run_sweep_constant.sh`. A rate ladder at constant rate produces, per batch size, one
 push-only saturation curve, against a single push & pull curve. Defaults: rates 70--140,
-push-only at batch 16/32/64, push & pull fixed at 64, 64 sessions, 60 s per point, 3 repeats,
-output in `logs_sweep_constant/`.
+push-only at batch 16/32/64, push & pull fixed at 64, 64 sessions, 60 s per run, and
+7 repeats. Results are saved in `logs_sweep_constant/`. The Writer sweep presented in the manuscript uses
+10 runs per configuration. Use `--repeats 10` to reproduce that run count.
 
 It resets the deployment once up front (`--skip-reset` skips even that) and then purges the
 SQS queues after every run instead of redeploying. Each run addresses freshly named nodes and
