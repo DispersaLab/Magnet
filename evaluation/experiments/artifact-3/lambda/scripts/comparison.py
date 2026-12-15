@@ -7,6 +7,7 @@ import numpy as np
 import os
 import glob
 import argparse
+import json
 
 # --- STYLE CONFIGURATION ---
 COLORBLIND_COLORS = [
@@ -35,6 +36,27 @@ def apply_publication_style():
 
 # --- DATA LOADING & PROCESSING ---
 
+def load_guidellm_json(path):
+    with open(path, encoding="utf-8") as f:
+        benchmark, = json.load(f)["benchmarks"]
+
+    metrics = benchmark["metrics"]
+    counts = benchmark["request_totals"]
+    strategy = benchmark["args"]["strategy"]
+    return pd.DataFrame([{
+        "Name": f"{strategy['type_']}@{strategy['rate']:.2f}",
+        "Total Requests": counts["total"],
+        "Errored Requests": counts["errored"],
+        "Incomplete Requests": counts["incomplete"],
+        "Total Requests per second mean": metrics["requests_per_second"]["total"]["mean"],
+        "Total Tokens per second mean": metrics["tokens_per_second"]["total"]["mean"],
+        "Total Time to first token ms mean": metrics["time_to_first_token_ms"]["total"]["mean"],
+        "Total Request latency mean": metrics["request_latency"]["total"]["mean"],
+        "Total Inter token latency ms mean": metrics["inter_token_latency_ms"]["total"]["mean"],
+        "Total Time per output token ms mean": metrics["time_per_output_token_ms"]["total"]["mean"],
+    }])
+
+
 def load_all_results(root_dir):
     dataframes = []
     if not os.path.isdir(root_dir):
@@ -48,19 +70,23 @@ def load_all_results(root_dir):
             run_path = os.path.join(strat_path, run_job)
             if not os.path.isdir(run_path): continue
 
-            csv_files = glob.glob(os.path.join(run_path, "window_*.csv"))
-            for csv_file in csv_files:
+            reports = {}
+            for suffix in ("json", "csv"):
+                for path in glob.glob(os.path.join(run_path, f"window_*.{suffix}")):
+                    stem = os.path.splitext(os.path.basename(path))[0]
+                    reports[stem] = path
+            for stem, path in reports.items():
                 try:
-                    df = pd.read_csv(csv_file)
-                    w_id = int(os.path.basename(csv_file).replace("window_", "").replace(".csv", ""))
+                    df = load_guidellm_json(path) if path.endswith(".json") else pd.read_csv(path)
+                    w_id = int(stem.removeprefix("window_"))
                     df['window_id'] = w_id
                     df['Strategy'] = strategy
                     df['Run'] = run_job
                     dataframes.append(df)
                 except Exception as e:
-                    print(f"Warning: Could not load {csv_file}: {e}")
+                    print(f"Warning: Could not load {path}: {e}")
     if not dataframes:
-        raise ValueError(f"No window_*.csv files found in {root_dir}.")
+        raise ValueError(f"No window_*.csv or window_*.json files found in {root_dir}.")
     return pd.concat(dataframes, ignore_index=True)
 
 def prepare_data(df):
@@ -196,19 +222,25 @@ def analyze_directory(root_dir, output_prefix="comparison"):
     fig.savefig(f'{output_prefix}_throughput_combined.pdf'); plt.close()
 
     # 2. Combined Latency + TTFT Figure (Shaded Bands)
-    fig, (ax_l, ax_tt) = plt.subplots(1, 2, figsize=(3.5, 1.6))
+    base_w, _ = plt.rcParams['figure.figsize']
+    fig, (ax_l, ax_tt) = plt.subplots(1, 2, figsize=(base_w, 1.35))
     plot_cfg = [
-        (ax_l, 'Total Request latency mean', 'Total Request latency std dev', 'Time (s)', 'Latency', 'x'),
-        (ax_tt, 'Total Time to first token ms mean', 'Total Time to first token ms std dev', 'Time (ms)', 'TTFT', 'o'),
+        (ax_l, 'Total Request latency mean', 'Total Request latency std dev', 'Time (s)', 'Latency', 'x', 1),
+        (ax_tt, 'Total Time to first token ms mean', 'Total Time to first token ms std dev', '', 'TTFT', 'o', 1000),
     ]
-    for ax, m, s, yl, t, mark in plot_cfg:
+    for ax, m, s, yl, t, mark, divisor in plot_cfg:
         for strat in strategies:
             d = df_agg[df_agg['Strategy'] == strat]
-            ax.plot(d['window_id'], d[m], marker=mark, color=color_map[strat])
-            ax.fill_between(d['window_id'], d[m]-d[s], d[m]+d[s], alpha=0.2, color=color_map[strat], lw=0)
+            mean, sd = d[m] / divisor, d[s] / divisor
+            ax.plot(d['window_id'], mean, marker=mark, color=color_map[strat])
+            ax.fill_between(d['window_id'], mean - sd, mean + sd, alpha=0.2, color=color_map[strat], lw=0)
         style_ax(ax, 'Turn', yl, t)
-    fig.legend(handles, strategies, loc='lower center', bbox_to_anchor=(0.5, 0.02), ncol=len(strategies), fontsize=7, frameon=False)
-    fig.tight_layout(rect=[0, 0.15, 1, 1]); fig.savefig(f'{output_prefix}_latency_ttft.pdf', bbox_inches='tight'); plt.close()
+    fig.legend(handles, strategies, loc='lower center', bbox_to_anchor=(0.5, 0.015),
+               ncol=len(strategies), fontsize=7, columnspacing=0.5, frameon=False,
+               handlelength=1.15, handletextpad=0.4, borderaxespad=0)
+    fig.subplots_adjust(left=0.095, right=0.917, bottom=0.335, top=0.856, wspace=0.10)
+    fig.savefig(f'{output_prefix}_latency_ttft.pdf')
+    plt.close(fig)
 
     # 3. TPOT Figure (Shaded Bands)
     fig, ax_tp = plt.subplots(1, 1, figsize=(3.5, 2.0))

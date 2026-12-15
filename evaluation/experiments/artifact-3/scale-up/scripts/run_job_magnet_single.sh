@@ -32,9 +32,10 @@ run_experiment() {
 
     local EXP_ID="magnet_single"
     local LOG_SUFFIX="${SLURM_JOB_ID}_${EXP_ID}"
-    local RES_DIR="${EXP_DIR}/results/${EXP_ID}/job_${SLURM_JOB_ID}/"
+    local RES_DIR="${EXP_DIR}/results/${EXP_ID}/job_${SLURM_JOB_ID}"
     local CONFIG_OUT="${RES_DIR}/magnet-config.yaml"
-    mkdir -p "${RES_DIR}" "${RES_DIR}/metrics_1"
+    mkdir -p "${EXP_DIR}/results/${EXP_ID}" && mkdir "${RES_DIR}" || return 1
+    mkdir -p "${RES_DIR}/metrics_1" || return 1
 
     echo "[$EXP_ID] Setup: Server=[$S1], Client=$CLIENT, Router=$ROUTER, Load Penalty=$LOAD_PENALTY"
 
@@ -80,7 +81,7 @@ run_experiment() {
     local GPU_PID_1=$!
 
     echo "[$EXP_ID] Starting magnet on ${ROUTER}..."
-    srun --nodes=1 --ntasks=1 -w ${ROUTER} --output=logs/router_${LOG_SUFFIX}.out --error=logs/router_${LOG_SUFFIX}.err \
+    srun --nodes=1 --ntasks=1 -w ${ROUTER} --error="${RES_DIR}/router.err" \
       --environment=${EXP_DIR}/docker/magnet.toml \
       magnet-bin \
         --config "${CONFIG_OUT}" \
@@ -101,12 +102,13 @@ run_experiment() {
         fi
         RETRY_COUNT=$((RETRY_COUNT + 1))
         echo "[$EXP_ID] Router not ready yet (attempt ${RETRY_COUNT}/${MAX_RETRIES})..."
-        sleep 30
+        if [ "$RETRY_COUNT" -lt "$MAX_RETRIES" ]; then sleep 30; fi
     done
 
     if [ $READY -eq 0 ]; then
         echo "[$EXP_ID] ERROR: Router failed to start."
-        kill $ROUTER_PID $PID_1 2>/dev/null
+        kill $ROUTER_PID $PID_1 $GPU_PID_1 2>/dev/null
+        wait $ROUTER_PID $PID_1 $GPU_PID_1 2>/dev/null
         return 1
     fi
     echo "[$EXP_ID] Router is ready!"
@@ -114,41 +116,57 @@ run_experiment() {
     echo "[$EXP_ID] Starting benchmark..."
     srun --nodes=1 --ntasks=1 -w ${CLIENT} --output=logs/benchmark_${LOG_SUFFIX}.out --error=logs/benchmark_${LOG_SUFFIX}.err \
       --environment=${MAGNET_ROOT}/evaluation/code/load-generator/docker/rust.toml \
-      load-generator \
+      bash -c '
+        window=$1
+        shift
+        started=$(date -u +%s.%N) || exit 1
+        load-generator "$@"
+        status=$?
+        finished=$(date -u +%s.%N) || exit 1
+        printf "client_start_epoch_s,client_end_epoch_s\n%s,%s\n" "$started" "$finished" > "$window" || exit 1
+        exit "$status"
+      ' _ "${RES_DIR}/benchmark-window.csv" \
         --trace "${EXP_DIR}/data/trace_conversational.json" \
         --url "${ROUTER_URL}" \
         --model "openai/gpt-oss-20b" \
-        --max-concurrency 1024 \
+        --max-concurrency 4096 \
         --output "${RES_DIR}"
 
-    echo "[$EXP_ID] Benchmark completed. Fetching magnet metrics..."
-    local METRICS_CSV="${EXP_DIR}/results/magnet_metrics.csv"
-    local CSV_HEADER="run_id,load_penalty,requests_total,requests_ok,requests_failed,cache_hits,cache_misses,cache_hit_ratio_pct,load_imbalance_ratio,ttfb_avg_us,service_time_avg_us,plugin_score_avg_us,plugin_score_count,plugin_event_avg_us,plugin_event_count"
-    [ ! -f "$METRICS_CSV" ] && echo "$CSV_HEADER" > "$METRICS_CSV"
-    METRICS_ROW=$(curl -sf "http://${ROUTER_IP}:${ROUTER_PORT}/metrics" \
-        | jq -r --arg run_id "${EXP_ID}_job_${SLURM_JOB_ID}" --arg lp "$LOAD_PENALTY" \
-            '[$run_id,$lp,
-              (.requests_total|tostring),(.requests_ok|tostring),(.requests_failed|tostring),
-              (.cache_hits|tostring),(.cache_misses|tostring),(.cache_hit_ratio_pct|tostring),
-              (.load_imbalance_ratio|tostring),
-              (.ttfb_avg_us|tostring),(.service_time_avg_us|tostring),
-              (.plugin_score_avg_us|tostring),(.plugin_score_count|tostring),
-              (.plugin_event_avg_us|tostring),(.plugin_event_count|tostring)
-             ] | join(",")')
-    if [ -n "$METRICS_ROW" ]; then
-        echo "$METRICS_ROW" >> "$METRICS_CSV"
-        echo "[$EXP_ID] Metrics saved to ${METRICS_CSV}"
-    else
-        echo "[$EXP_ID] WARNING: could not fetch /metrics"
+    local BENCHMARK_STATUS=$?
+    if [ "$BENCHMARK_STATUS" -eq 0 ]; then
+        sleep 2  # Allow the 1 Hz GPU monitors to sample past the client exit timestamp.
+        echo "[$EXP_ID] Benchmark completed. Fetching magnet metrics..."
+        local METRICS_CSV="${EXP_DIR}/results/magnet_metrics.csv"
+        local CSV_HEADER="run_id,load_penalty,requests_total,requests_ok,requests_failed,cache_hits,cache_misses,cache_hit_ratio_pct,load_imbalance_ratio,ttfb_avg_us,service_time_avg_us,plugin_score_avg_us,plugin_score_count,plugin_event_avg_us,plugin_event_count"
+        local METRICS_ROW=$(curl -sf --max-time 12 "http://${ROUTER_IP}:${ROUTER_PORT}/metrics" \
+            | tee "${RES_DIR}/magnet-metrics.json" \
+            | jq -r --arg run_id "${EXP_ID}_job_${SLURM_JOB_ID}" --arg lp "$LOAD_PENALTY" \
+                '[$run_id,$lp,
+                  (.requests_total|tostring),(.requests_ok|tostring),(.requests_failed|tostring),
+                  (.cache_hits|tostring),(.cache_misses|tostring),(.cache_hit_ratio_pct|tostring),
+                  (.load_imbalance_ratio|tostring),
+                  (.ttfb_avg_us|tostring),(.service_time_avg_us|tostring),
+                  (.plugin_score_avg_us|tostring),(.plugin_score_count|tostring),
+                  (.plugin_event_avg_us|tostring),(.plugin_event_count|tostring)
+                 ] | join(",")')
+        if [ -n "$METRICS_ROW" ]; then
+            (
+                flock -x 9 || exit 1
+                [ -s "$METRICS_CSV" ] || echo "$CSV_HEADER"
+                echo "$METRICS_ROW"
+            ) 9>>"$METRICS_CSV" >&9 || echo "[$EXP_ID] WARNING: could not append $METRICS_CSV"
+        else
+            echo "[$EXP_ID] WARNING: could not fetch /metrics"
+        fi
     fi
 
     echo "[$EXP_ID] Stopping services..."
     kill $ROUTER_PID $PID_1 $GPU_PID_1 2>/dev/null
     wait $ROUTER_PID $PID_1 $GPU_PID_1 2>/dev/null
-    echo "[$EXP_ID] Done."
+    return "$BENCHMARK_STATUS"
 }
 
-run_experiment ${NODES[0]} ${NODES[1]} ${NODES[2]} 0.01
+run_experiment ${NODES[0]} ${NODES[1]} ${NODES[2]} 0.01 || exit $?
 
 echo "=========================================="
 echo "Experiment completed!"

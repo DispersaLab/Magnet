@@ -58,30 +58,16 @@ enroot import -x mount \
 
 ## Run
 
-Submit the jobs from the `scale-up/` directory.
-
-For the single-server baseline (1 server + scheduler + client, 3 nodes):
-
-```bash
-sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet_single.sh
-```
-
-For the fixed 4-server configuration (4 servers + scheduler + client, 6 nodes):
-
-```bash
-sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet.sh
-```
-
-For the auto-scaling configuration (4 servers with scaling enabled + scheduler + client, 6 nodes):
-
-```bash
-sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet_scaling.sh
-```
-
-To submit all configurations at once:
+From `scale-up/`, submit one run of Serverful and each of the five Serverless configurations:
 
 ```bash
 scripts/launch_experiments.sh
+```
+
+To submit an individual configuration, use its job script. For example, U200:
+
+```bash
+sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet_scaling_u200.sh
 ```
 
 ## Analyse and Plot the Data

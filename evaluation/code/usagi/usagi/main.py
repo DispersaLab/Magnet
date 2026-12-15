@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from usagi.api import api_server
+from usagi.api import api_server, tokenize_server
 from usagi.utils.logging import setup_logging
 from usagi.utils.config import settings
 from usagi.engine.backend import initialize_backend
@@ -165,6 +165,7 @@ app.add_middleware(
 # Include API routes
 app.include_router(api_server.router, prefix="/api/v1")
 app.include_router(scheduler_server.router, prefix="/api")
+app.include_router(tokenize_server.router, prefix="/api")
 
 def main():
     """

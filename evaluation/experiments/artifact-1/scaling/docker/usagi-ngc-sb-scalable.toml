@@ -2,6 +2,7 @@ image = "${SCRATCH}/ce-images/usagi-ngc.sqsh"
 
 mounts = [
     "/capstor",
+    "/ritom",
     "/iopsstor"
 ] 
 

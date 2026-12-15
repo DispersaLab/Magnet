@@ -210,10 +210,6 @@ python3 scripts/comparison.py results/ --output comparison
 
 ### Memory Profiling Timeline
 
-`run_job_magnet_memory_profiling.sh` no longer generates the heap timeline plot
-automatically — run [scripts/plot_memory_profile.py](scripts/plot_memory_profile.py) manually
-on the resulting `hostdata-profiling.json`:
-
 ```bash
 # Single run: prints a text summary and writes hostdata-profiling_timeline.pdf next to it
 python3 scripts/plot_memory_profile.py results/magnet_memprof_lp_0.01/job_xxxx/hostdata-profiling.json

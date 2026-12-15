@@ -40,7 +40,7 @@ mkdir -p ../../experiments/artifact-3/lambda/data/
 mv dataset_tmp ../../experiments/artifact-3/lambda/data/dataset_tmp
 ```
 
-The load trace is `data/windows_summary-constant.csv` (constant 300 req/s).
+The load trace is `data/windows_summary-constant.csv` (constant 235 req/s).
 
 ## Workflow - Common Server Setup
 
@@ -137,13 +137,13 @@ On the **client node**, set `ROUTER_IP` and `RESULTS_DIR`, then run from the `la
 python3 scripts/run_benchmark_multiturn.py \
   --server "http://${ROUTER_IP}:${ROUTER_PORT}/api" \
   --output-dir "${RESULTS_DIR}" \
-  --base-dir "datasets/chatalpaca/dataset_tmp/" \
+  --base-dir "data/dataset_tmp/" \
   --trace-csv "data/windows_summary-constant.csv"
 ```
 
 ### Metrics
 
-Magnet exposes a `GET /metrics` JSON endpoint with aggregate request/cache/load stats, scraped by [scripts/run_job_magnet.sh](scripts/run_job_magnet.sh) into `results/magnet_metrics.csv` after each run.
+Magnet exposes a `GET /metrics` JSON endpoint with aggregate request/cache/load stats, scraped by [scripts/run_magnet.sh](scripts/run_magnet.sh) into `results/magnet_metrics.csv` after each run.
 
 ## Workflow - λ = 0.10
 
@@ -167,24 +167,24 @@ The `job_xxxx/` folders are generated directly by the benchmark — just copy th
 results/
 ├── lambda_0.01/
 │   └── job_xxxx/
-│       ├── window_0.csv
-│       ├── window_1.csv
+│       ├── window_0.json
+│       ├── window_1.json
 │       └── ...
 ├── lambda_0.10/
 │   └── job_xxxx/
-│       ├── window_0.csv
+│       ├── window_0.json
 │       └── ...
 ├── lambda_0.5/
 │   └── job_xxxx/
-│       ├── window_0.csv
+│       ├── window_0.json
 │       └── ...
 └── lambda_1/
     └── job_xxxx/
-        ├── window_0.csv
+        ├── window_0.json
         └── ...
 ```
 
-Each `window_N.csv` corresponds to conversation turn N and is produced by `run_benchmark_multiturn.py`. To compare across multiple independent runs, add more `job_xxxx/` folders (one per run) under each configuration folder.
+The replay writes one `window_N.json` report per turn by default. The plot script below accepts JSON and CSV reports. For CSV output, pass `--output-format csv` to `run_benchmark_multiturn.py` or `csv` to a single-value Slurm launcher. To compare across multiple independent runs, add more `job_xxxx/` folders (one per run) under each configuration folder.
 
 ### Generating Plots
 

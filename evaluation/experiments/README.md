@@ -6,28 +6,28 @@ This directory contains all experiments referenced in the paper, grouped by arti
 
 ### Artifact 1 — [Batching Strategies for LLM Serving](artifact-1/README.md)
 
-Evaluates continuous batching vs. static batching under synthetic and trace-driven workloads (Section II).
+Evaluates continuous batching vs. static batching under synthetic and trace-driven workloads (Section 2.2).
 
 
 ### Artifact 2 — [Routing Strategies](artifact-2/routing-strategies/README.md)
 
-Compares different routing strategies on a multi-turn conversational workload (Section II).
+Compares different routing strategies on a multi-turn conversational workload (Section 2.3).
 
 ### Artifact 3 — [Evaluation of Magnet](artifact-3/README.md)
 
-End-to-end evaluation of Magnet across workloads, routing policies, and configuration sensitivity analyses (Section V).
+End-to-end evaluation of Magnet across workloads, routing policies, and configuration sensitivity analyses (Section 5).
 
 ### Artifact 3 (profiling) — [Runtime Overhead Study](artifact-3-profiling/README.md)
 
-Profiles magnet's own memory and CPU overhead (DHAT heap profiling, Valgrind Massif, hotpath/wasmtime CPU profiling) on the same workloads as Artifact 3 (Section V): [Mooncake Tool&Agent](artifact-3-profiling/comparison-mooncake/README.md), [ChatAlpaca](artifact-3-profiling/comparison-chatalpaca/README.md).
+Profiles magnet's own memory and CPU overhead (DHAT heap profiling, Valgrind Massif, hotpath/wasmtime CPU profiling) on the same workloads as Artifact 3 (Section 5.4): [Mooncake Tool&Agent](artifact-3-profiling/comparison-mooncake/README.md), [ChatAlpaca](artifact-3-profiling/comparison-chatalpaca/README.md).
 
 ### Artifact 4A — [Social Network Cache-Affinity](artifact-4/social-network/README.md)
 
-Cache-affinity routing on a DeathStarBench social-network microservice workload (Section VI).
+Cache-affinity routing on a DeathStarBench social-network microservice workload (Section 6.1).
 
 ### Artifact 4B — [FaaSKeeper Write Path](artifact-4/faaskeeper/README.md)
 
-Push-only vs. push & pull scheduling on FaaSKeeper's writer and distributor, deployed as AWS Lambda functions behind Magnet (Section VI).
+Push-only vs. push & pull scheduling on FaaSKeeper's writer and distributor, deployed as AWS Lambda functions behind Magnet (Section 6.2).
 
 ## Reproducing Experiments
 
@@ -72,6 +72,8 @@ lfs setstripe -E 4M -c 1 -E 64M -c 4 -E -1 -c -1 -S 4M $SCRATCH/ce-images
 
 Container images built with Podman should be imported into this directory before the job allocation ends (see each `SLURM.md` for the exact `enroot import` command).
 
+> **Note:** This only applies for Lustre filesystems. Is not required on VAST.
+
 #### Prepare and Run Automatically the Experiments
 
 [`launch.sh`](launch.sh) provides a TUI (requires `dialog`) to prepare and submit any subset of experiments to SLURM in one shot:
@@ -79,6 +81,8 @@ Container images built with Podman should be imported into this directory before
 ```bash
 ./launch.sh
 ```
+
+> **Note:** To use a Slurm account other than the default, change `SBATCH_ACCOUNT` in [`slurm_account.env`](slurm_account.env).
 
 **Prerequisites before launching:**
 

@@ -194,6 +194,10 @@ class CompletionRequest(BaseModel):
         return v
 
 
+class PromptTokenUsageInfo(BaseModel):
+    cached_tokens: Optional[int] = None
+
+
 # Usage model (shared by both chat and completion responses)
 class Usage(BaseModel):
     """Token usage statistics.
@@ -206,6 +210,7 @@ class Usage(BaseModel):
     prompt_tokens: int
     completion_tokens: int
     total_tokens: int
+    prompt_tokens_details: Optional[PromptTokenUsageInfo] = None
 
 
 # Responses

@@ -1,6 +1,6 @@
 # Scale-up Scenario
 
-This artifact provides guidelines to reproduce the scaling experiment presented in Section V, comparing Magnet with dynamic scaling against a fixed single-server and a fixed four-server deployment.
+This artifact provides guidelines to reproduce the scaling experiment presented in Section V, comparing five dynamic scaling configurations with a fixed four-server deployment.
 
 > **CSCS Clariden.Alps (SLURM):** To reproduce this experiment on the CSCS Clariden.Alps cluster, prepare the trace and then follow the instructions in [SLURM.md](SLURM.md).
 
@@ -13,7 +13,7 @@ This artifact provides guidelines to reproduce the scaling experiment presented 
 
 ## Hardware Requirements
 
-- Up to 6x Compute nodes (1x Load Generator, up to 4x Serving Instance, 1x Scheduler)
+- 6x Compute nodes (1x Load Generator, 4x Serving Instance, 1x Scheduler)
 - At least 1x GPU on each Serving Instance (We used a GH200 for this experiment)
 
 ## Dependencies
@@ -54,13 +54,13 @@ mv trace_conversational.json data/
 
 ## Workflow - Common Server Setup
 
-All three experiments use the same Usagi server configuration. On each **server node**, define the following parameters:
+All configurations use the same Usagi server configuration. On each **server node**, define the following parameters:
 
 ```bash
 RESULTS_DIR="path/to/results"
 ROUTER_IP="<ip-of-router>"
 ROUTER_PORT=8080
-N=1  # Change to 2, 3, 4 for multi-server experiments
+N=1  # Set to the server number (1–4)
 ```
 
 and run:
@@ -86,7 +86,7 @@ usagi \
   --metrics-dir "${RESULTS_DIR}/metrics_${N}/" &
 ```
 
-On the **client node**, set `SERVER_IP`, `TRACE_PATH`, and `RESULTS_DIR` in [scripts/run_experiment.sh](scripts/run_experiment.sh), then run from the `scale-up/` directory:
+On the **client node**, set `SERVER_URL`, `TRACE_PATH`, and `RESULTS_DIR` in [scripts/run_experiment.sh](scripts/run_experiment.sh), then run from the `scale-up/` directory:
 
 ```bash
 ./scripts/run_experiment.sh
@@ -105,11 +105,11 @@ cargo build --release --target wasm32-wasip2 \
 
 Or use the Docker image (see [SLURM.md](SLURM.md)) which builds and packages both automatically.
 
-## Workflow - Single Server
+## Workflow - Fixed Pool (Serverful)
 
-**Nodes needed:** 1 server node + 1 scheduler node + 1 client node
+**Nodes needed:** 4 server nodes + 1 scheduler node + 1 client node
 
-Start Usagi on **1 server node** as described above.
+Start Usagi on all **4 server nodes** as described above. All four servers are active throughout the run.
 
 On the **scheduler node**, resolve the tokenizer path and write the final config:
 
@@ -125,26 +125,7 @@ python3 scripts/prepare_config.py \
   --load-penalty "${LOAD_PENALTY}"
 ```
 
-```bash
-SERVER_IP_1="<ip-of-server-1>"
-```
-
-```bash
-magnet-bin \
-  --config /tmp/magnet-config.yaml \
-  --backend "http://${SERVER_IP_1}:8000" \
-  --push-endpoint "/api/push" &
-```
-
-On the **client node**, run `./scripts/run_experiment.sh` as described above.
-
-## Workflow - Fixed Pool (4 Servers)
-
-**Nodes needed:** 4 server nodes + 1 scheduler node + 1 client node
-
-Start Usagi on all **4 server nodes** as described above.
-
-On the **scheduler node**, resolve the config as above (`config/magnet.yaml`, no scaling block), then:
+Set the addresses of the four server nodes:
 
 ```bash
 SERVER_IP_1="<ip-of-server-1>"
@@ -169,9 +150,19 @@ On the **client node**, run `./scripts/run_experiment.sh` as described above.
 
 **Nodes needed:** 4 server nodes + 1 scheduler node + 1 client node
 
-All 4 server nodes must be started upfront (same configuration as Fixed Pool), but only one is initially active. The scheduler scales the pool dynamically based on active in-flight tokens.
+Start Usagi on all **4 server nodes** as in the Fixed Pool workflow. Magnet starts with one active backend and adjusts the pool using the following cost thresholds:
 
-On the **scheduler node**, resolve `config/magnet-scaling.yaml` instead of the base config — it carries the `scaling` block (`enabled: true`, `initial_active: 1`, `scale_up_threshold: 200000`, `scale_down_threshold: 0.2`):
+| Configuration | Initially active | Scale-up cost | Scale-down ratio | Scale-down cost |
+| --- | ---: | ---: | ---: | ---: |
+| U100 | 1 | 100,000 | 0.4 | 40,000 |
+| U200 | 1 | 200,000 | 0.2 | 40,000 |
+| U400 | 1 | 400,000 | 0.1 | 40,000 |
+| D20 | 1 | 200,000 | 0.1 | 20,000 |
+| D80 | 1 | 200,000 | 0.4 | 80,000 |
+
+The scale-down cost is the scale-up cost multiplied by the scale-down ratio. U100, U200, and U400 vary the scale-up cost with scale-down cost fixed at 40,000. D20, U200, and D80 vary the scale-down cost with scale-up cost fixed at 200,000.
+
+On the **scheduler node**, resolve `config/magnet-scaling.yaml` using the same model, cache directory, and load penalty as in the Fixed Pool workflow:
 
 ```bash
 python3 scripts/prepare_config.py \
@@ -183,12 +174,17 @@ python3 scripts/prepare_config.py \
 ```
 
 ```bash
+SCALE_UP=200000  # U200; choose the scale-up cost from the table
+SCALE_DOWN=0.2   # U200; choose the scale-down ratio from the table
+
 magnet-bin \
   --config /tmp/magnet-config.yaml \
   --backend "http://${SERVER_IP_1}:8000" \
   --backend "http://${SERVER_IP_2}:8000" \
   --backend "http://${SERVER_IP_3}:8000" \
   --backend "http://${SERVER_IP_4}:8000" \
+  --scale-up-threshold "${SCALE_UP}" \
+  --scale-down-threshold "${SCALE_DOWN}" \
   --push-endpoint "/api/push" &
 ```
 
@@ -208,21 +204,19 @@ The `job_xxxx/` folders are generated directly by the benchmark — just copy th
 
 ```text
 results/
-├── single/
-│   └── job_xxxx/
-│       ├── summary.csv          # from load-generator
-│       ├── requests.csv         # per-request metrics
-│       └── metrics_1/           # from Usagi --metrics
-├── fixed_pool/
-│   └── job_xxxx/
-│       ├── summary.csv
-│       ├── requests.csv
-│       └── metrics_<N>/
-└── scaling/
+├── magnet_fixed/
+├── magnet_scaling_u100/
+├── magnet_scaling_u200/
+├── magnet_scaling_u400/
+├── magnet_scaling_d20/
+└── magnet_scaling_d80/
     └── job_xxxx/
         ├── summary.csv
         ├── requests.csv
-        └── metrics_<N>/
+        ├── metrics_<N>/          # per-instance Usagi request metrics
+        ├── gpu_metrics_<N>.csv   # for GPU utilization
+        ├── benchmark-window.csv  # scaling runs only
+        └── router.err             # scaling runs only
 ```
 
 To compare across multiple independent runs, add more `job_xxxx/` folders (one per run) under each configuration folder.
@@ -230,11 +224,10 @@ To compare across multiple independent runs, add more `job_xxxx/` folders (one p
 ### Running the Script
 
 ```bash
-python3 scripts/comparison.py <root_dir> --output <output_prefix> --bucket <bucket>
+python3 scripts/comparison.py <root_dir> --output <output_prefix>
 ```
 
 | Argument   | Default      | Description                                           |
 | ---------- | ------------ | ----------------------------------------------------- |
 | `root_dir` | *(required)* | Root directory containing `config/run/` subfolders    |
 | `--output` | `comparison` | Prefix for all output files                           |
-| `--bucket` | `10s`        | Time bucket for timeline plots: `1s`, `10s`, `5m`    |

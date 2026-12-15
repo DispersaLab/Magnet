@@ -10,7 +10,8 @@ This artifact provides guidelines to reproduce the comparison presented in Secti
 - Magnet (see [magnet/README.md](../../../../magnet/README.md))
 - llm-kvcache-affinity plugin (see [code/llm-kvcache-affinity/README.md](../../../code/llm-kvcache-affinity/README.md))
 - Load Generator (see [code/load-generator/README.md](../../../code/load-generator/README.md))
-- vLLM Router (see [dependencies/vllm-router/README.md](../../../dependencies/vllm-router/README.md))
+- vLLM Router 0.1.12 for Round Robin, Cache Aware, and Session Aware (see [dependencies/vllm-router/README.md](../../../dependencies/vllm-router/README.md))
+- vLLM Router 0.1.17 for KV Aware (see [dependencies/vllm-router-0.1.17/README.md](../../../dependencies/vllm-router-0.1.17/README.md))
 - vLLM Router Proxy (see [code/vllm-router-proxy/README.md](../../../code/vllm-router-proxy/README.md))
 
 ## Hardware Requirements
@@ -194,9 +195,37 @@ vllm-router \
 
 On the **client node**, run `./scripts/run_experiment.sh` as described above.
 
-## Workflow - vLLM Router Consistent Hash
+## Workflow - vLLM Router KV Aware
 
-This experiment requires an additional **proxy node** that provides per-conversation session stickiness. Set `PROXY_PORT=8081` on the proxy node.
+On the **router node**, use vLLM Router 0.1.17:
+
+```bash
+vllm-router \
+  --host "0.0.0.0" \
+  --port ${ROUTER_PORT} \
+  --worker-urls \
+    "http://${SERVER_IP_1}:8000/api" \
+    "http://${SERVER_IP_2}:8000/api" \
+    "http://${SERVER_IP_3}:8000/api" \
+    "http://${SERVER_IP_4}:8000/api" \
+  --policy kv_aware \
+  --kv-event-model "openai/gpt-oss-20b" \
+  --kv-event-block-size 16 \
+  --kv-event-source "http://${SERVER_IP_1}:8000/api=tcp://${SERVER_IP_1}:5557" \
+  --kv-event-source "http://${SERVER_IP_2}:8000/api=tcp://${SERVER_IP_2}:5557" \
+  --kv-event-source "http://${SERVER_IP_3}:8000/api=tcp://${SERVER_IP_3}:5557" \
+  --kv-event-source "http://${SERVER_IP_4}:8000/api=tcp://${SERVER_IP_4}:5557" \
+  --kv-event-replay-source "http://${SERVER_IP_1}:8000/api=tcp://${SERVER_IP_1}:5558" \
+  --kv-event-replay-source "http://${SERVER_IP_2}:8000/api=tcp://${SERVER_IP_2}:5558" \
+  --kv-event-replay-source "http://${SERVER_IP_3}:8000/api=tcp://${SERVER_IP_3}:5558" \
+  --kv-event-replay-source "http://${SERVER_IP_4}:8000/api=tcp://${SERVER_IP_4}:5558" &
+```
+
+On the **client node**, run `./scripts/run_experiment.sh` as described above.
+
+## Workflow - vLLM Router Session Aware (SA)
+
+Session Aware uses the router's `consistent_hash` policy with a **proxy node** that sets `X-Session-ID` from the first user prompt. Set `PROXY_PORT=8081` on the proxy node.
 
 On the **router node**:
 
@@ -238,7 +267,7 @@ The `job_xxxx/` folders are generated directly by the benchmark — just copy th
 
 ```text
 results/
-├── magnet/
+├── magnet_lp_0.01/
 │   └── job_xxxx/
 │       ├── summary.csv          # from load-generator
 │       ├── requests.csv         # per-request metrics
@@ -248,6 +277,10 @@ results/
 │       ├── summary.csv
 │       └── requests.csv
 ├── vllm_router_cache_aware/
+│   └── job_xxxx/
+│       ├── summary.csv
+│       └── requests.csv
+├── vllm_router_precise/
 │   └── job_xxxx/
 │       ├── summary.csv
 │       └── requests.csv
@@ -270,3 +303,16 @@ python3 scripts/comparison.py <root_dir> --output <output_prefix> --bucket <buck
 | `root_dir` | *(required)* | Root directory containing `strategy/run/` subfolders  |
 | `--output` | `comparison` | Prefix for all output files                           |
 | `--bucket` | `10s`        | Time bucket for timeline plots: `1s`, `10s`, `5m`    |
+
+With SciPy 1.15 or later, run `python3 scripts/statistical_significance.py <root_dir> --magnet magnet_lp_0.01` on the same results directory to compare Magnet against each baseline using two-sided Welch tests with Holm-adjusted p-values and 95% bootstrap confidence intervals for relative changes.
+
+### SLO Attainment
+
+[scripts/slo_attainment.py](scripts/slo_attainment.py) compares joint TTFT and TPOT attainment on both workloads. Use the ChatAlpaca results root with `requests.csv` and the Mooncake results root with `window_0.json` in each `job_*/` directory.
+
+```bash
+python3 scripts/slo_attainment.py /path/to/chatalpaca/results /path/to/mooncake/results \
+  --ttft-ms 250 --tpot-ms 100 --alpha 8 4 2 1 0.5 0.25 0.125
+```
+
+The example shows the default thresholds and scales.

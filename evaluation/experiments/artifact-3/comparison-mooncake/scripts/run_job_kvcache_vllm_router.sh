@@ -75,6 +75,47 @@ run_experiment() {
     echo "[$EXP_ID] Waiting for servers to initialize..."
     sleep 120
 
+    local backend_deadline=$((SECONDS + 300))
+    local ip url status
+    local -a pending_backends
+    while true; do
+        pending_backends=()
+        for ip in "$IP_1" "$IP_2" "$IP_3" "$IP_4"; do
+            url="http://${ip}:${SERVER_PORT}/api/health"
+            if ! status=$(curl -s -o /dev/null -w '%{http_code}' \
+                           --connect-timeout 1 --max-time 2 "$url") || [[ "$status" != 200 ]]; then
+                pending_backends+=("$url")
+            fi
+        done
+        if (( ${#pending_backends[@]} == 0 )); then
+            break
+        fi
+        if (( SECONDS >= backend_deadline )); then
+            printf 'ERROR: backend not ready: %s\n' "${pending_backends[@]}" >&2
+            kill "$PID_1" "$PID_2" "$PID_3" "$PID_4" 2>/dev/null
+            return 1
+        fi
+        sleep 2
+    done
+    echo "All Usagi backends are ready."
+
+    # ── GPU monitors ─────────────────────────────────────────────────────────────
+    echo "[$EXP_ID] Starting GPU monitors..."
+    local GPU_PIDS=()
+    for i in 1 2 3 4; do
+        local _S=$(eval echo \$S$i)
+        srun --nodes=1 --ntasks=1 -w ${_S} \
+          --error=logs/gpu_monitor_${i}_${LOG_SUFFIX}.err --overlap \
+          --environment=${EXP_DIR}/docker/usagi-ngc.toml \
+          bash -c '
+            for gpu in 0 1 2 3; do
+                gpu-monitor "$gpu" > "${1}/gpu_metrics_${2}_${gpu}.csv" &
+            done
+            wait
+          ' _ "${RES_DIR}" "$i" &
+        GPU_PIDS+=("$!")
+    done
+
     echo "[$EXP_ID] Starting vllm-router (cache_aware) on ${ROUTER}..."
     srun --nodes=1 --ntasks=1 -w ${ROUTER} --output=logs/router_${LOG_SUFFIX}.out --error=logs/router_${LOG_SUFFIX}.err \
       --environment=${MAGNET_ROOT}/evaluation/dependencies/vllm-router/docker/vllm-router.toml \
@@ -106,7 +147,7 @@ run_experiment() {
 
     if [ $READY -eq 0 ]; then
         echo "[$EXP_ID] ERROR: Router failed to start."
-        kill $ROUTER_PID $PID_1 $PID_2 $PID_3 $PID_4 2>/dev/null
+        kill $ROUTER_PID $PID_1 $PID_2 $PID_3 $PID_4 "${GPU_PIDS[@]}" 2>/dev/null
         return 1
     fi
     echo "[$EXP_ID] Router is ready!"
@@ -116,21 +157,24 @@ run_experiment() {
       --environment=${MAGNET_ROOT}/evaluation/dependencies/guidellm-0.3.1/docker/guidellm.toml \
       guidellm benchmark \
         --target "${ROUTER_URL}" \
+        --model "openai/gpt-oss-20b" \
         --rate-type constant \
         --rate 50 \
-        --output-path "${RES_DIR}/window_0.csv" \
+        --output-path "${RES_DIR}/window_0.json" \
         --random-seed 42 \
         --data "${EXP_DIR}/data/processed_toolagent_trace.csv" \
         --data-sampler random \
         --data-args '{"prompt_column": "prompt", "output_tokens_count_column": "output_tokens_count"}'
 
+    sleep 2  # Allow the 1 Hz GPU monitors to sample past the benchmark end.
+
     echo "[$EXP_ID] Benchmark completed. Stopping services..."
-    kill $ROUTER_PID $PID_1 $PID_2 $PID_3 $PID_4 2>/dev/null
-    wait $ROUTER_PID $PID_1 $PID_2 $PID_3 $PID_4 2>/dev/null
+    kill $ROUTER_PID $PID_1 $PID_2 $PID_3 $PID_4 "${GPU_PIDS[@]}" 2>/dev/null
+    wait $ROUTER_PID $PID_1 $PID_2 $PID_3 $PID_4 "${GPU_PIDS[@]}" 2>/dev/null
     echo "[$EXP_ID] Done."
 }
 
-run_experiment ${NODES[0]} ${NODES[1]} ${NODES[2]} ${NODES[3]} ${NODES[4]} ${NODES[5]}
+run_experiment ${NODES[0]} ${NODES[1]} ${NODES[2]} ${NODES[3]} ${NODES[4]} ${NODES[5]} || exit $?
 
 echo "=========================================="
 echo "Experiment completed!"

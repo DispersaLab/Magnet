@@ -2,6 +2,7 @@ image = "${SCRATCH}/ce-images/magnet-dhat.sqsh"
 
 mounts = [
     "/capstor",
+    "/ritom",
     "/iopsstor"
 ]
 

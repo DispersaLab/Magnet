@@ -1,0 +1,48 @@
+diff --git a/src/kv_index/decode.rs b/src/kv_index/decode.rs
+--- a/src/kv_index/decode.rs
++++ b/src/kv_index/decode.rs
+@@ -61,7 +61,44 @@ pub fn decode_batch(payload: &[u8]) -> Result<KVEventBatch, String> {
+     })
+ }
+ 
++fn normalize_legacy_event(values: Vec<Value>) -> Result<Value, String> {
++    let fields: &[&str] = match values.first().and_then(Value::as_str) {
++        Some("BlockStored") => &[
++            "type",
++            "block_hashes",
++            "parent_block_hash",
++            "token_ids",
++            "block_size",
++            "lora_id",
++            "medium",
++        ],
++        Some("BlockRemoved") => &["type", "block_hashes", "medium"],
++        Some("AllBlocksCleared") => &["type"],
++        _ => return Err("unsupported legacy KV event type".into()),
++    };
++    if values.len() != fields.len() {
++        return Err("invalid legacy KV event length".into());
++    }
++    let stored = fields.len() == 7;
++    if stored && !values[5].is_nil() {
++        return Err("legacy LoRA KV events are unsupported".into());
++    }
++    let mut pairs: Vec<_> = fields
++        .iter()
++        .zip(values)
++        .map(|(field, value)| (Value::from(*field), value))
++        .collect();
++    if stored {
++        pairs.push((Value::from("lora_name"), Value::Nil));
++    }
++    Ok(Value::Map(pairs))
++}
++
+ fn decode_event(event: Value) -> Result<KVEvent, String> {
++    let event = match event {
++        Value::Array(values) => normalize_legacy_event(values)?,
++        event => event,
++    };
+     let pairs = event.as_map().ok_or("KV event must be a tagged map")?;
+     let mut keys = HashSet::new();
+     for (key, _) in pairs {

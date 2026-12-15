@@ -1,6 +1,8 @@
 #!/bin/bash
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+. "$SCRIPT_DIR/slurm_account.env" || exit 1
+: "${SBATCH_ACCOUNT:?Set SBATCH_ACCOUNT in slurm_account.env}"
 BACKTITLE="Magnet Artifact Launcher"
 
 if ! command -v dialog &>/dev/null; then
@@ -8,9 +10,7 @@ if ! command -v dialog &>/dev/null; then
     exit 1
 fi
 
-# Experiment metadata: parallel arrays of (tag, label, dir, launcher_type)
-# launcher_type: "script" = call ./scripts/launch_experiments.sh from dir
-#                "sbatch" = call sbatch directly on the given script path
+# Experiment metadata: parallel arrays of (tag, label, dir)
 TAGS=(
     a1_trace_replay
     a1_scaling
@@ -53,20 +53,6 @@ DIRS=(
     "$SCRIPT_DIR/artifact-3-profiling/comparison-mooncake"
 )
 
-TYPES=(
-    script
-    script
-    script
-    script
-    script
-    script
-    script
-    sbatch
-    script
-    script
-    script
-)
-
 # Required sqsh images per experiment (checked before launching)
 declare -A REQUIRED_IMAGES
 REQUIRED_IMAGES["a1_trace_replay"]="usagi-ngc.sqsh guidellm.sqsh load-generator.sqsh"
@@ -74,8 +60,8 @@ REQUIRED_IMAGES["a1_scaling"]="usagi-ngc.sqsh guidellm.sqsh rust.sqsh"
 REQUIRED_IMAGES["a1_poisson"]="usagi-ngc.sqsh guidellm.sqsh"
 REQUIRED_IMAGES["a2_routing"]="usagi-ngc.sqsh rust.sqsh load-generator.sqsh vllm-router.sqsh"
 REQUIRED_IMAGES["a3_ablation"]="usagi-ngc.sqsh magnet.sqsh guidellm-v0.3.1.sqsh"
-REQUIRED_IMAGES["a3_chatalpaca"]="usagi-ngc.sqsh magnet.sqsh load-generator.sqsh vllm-router.sqsh proxy.sqsh"
-REQUIRED_IMAGES["a3_mooncake"]="usagi-ngc.sqsh magnet.sqsh guidellm-v0.3.1.sqsh vllm-router.sqsh"
+REQUIRED_IMAGES["a3_chatalpaca"]="usagi-ngc.sqsh magnet.sqsh load-generator.sqsh vllm-router.sqsh vllm-router-0.1.17.sqsh proxy.sqsh"
+REQUIRED_IMAGES["a3_mooncake"]="usagi-ngc.sqsh magnet.sqsh guidellm-v0.3.1.sqsh vllm-router.sqsh vllm-router-0.1.17.sqsh"
 REQUIRED_IMAGES["a3_lambda"]="usagi-ngc.sqsh magnet.sqsh guidellm-v0.3.1.sqsh"
 REQUIRED_IMAGES["a3_scaleup"]="usagi-ngc.sqsh magnet.sqsh load-generator.sqsh"
 REQUIRED_IMAGES["a3p_chatalpaca"]="usagi-ngc.sqsh magnet.sqsh magnet-hotpath.sqsh magnet-wasm.sqsh magnet-memory.sqsh load-generator.sqsh"
@@ -157,10 +143,10 @@ check_images() {
 # --- Build flow ---
 
 build_all_images() {
-    local msg="\nThis will submit a single job to build \Zball 12 images\Zn required across all experiments:\n\n"
+    local msg="\nThis will submit a single job to build \Zball 13 images\Zn required across all experiments:\n\n"
     msg+="  usagi-ngc  ·  magnet  ·  magnet-hotpath  ·  magnet-wasm  ·  magnet-memory  ·  magnet-dhat\n"
-    msg+="  guidellm  ·  guidellm-0.3.1  ·  kv-cache-router  ·  load-generator  ·  vllm-router  ·  vllm-router-proxy\n\n"
-    msg+="The job runs on the \Zbdebug\Zn partition and takes up to 60 minutes.\n\nProceed?"
+    msg+="  guidellm  ·  guidellm-0.3.1  ·  kv-cache-router  ·  load-generator  ·  vllm-router  ·  vllm-router-0.1.17  ·  vllm-router-proxy\n\n"
+    msg+="The job runs on the \Zbnormal\Zn partition and takes up to 60 minutes.\n\nProceed?"
 
     dialog --backtitle "$BACKTITLE" \
            --title "Build All Images" \
@@ -177,7 +163,7 @@ build_all_images() {
            5 50
 
     local job_id
-    job_id=$(cd "$SCRIPT_DIR" && sbatch --parsable -A a-g200 -p debug scripts/build_images.sh)
+    job_id=$(cd "$SCRIPT_DIR" && sbatch --parsable -A "$SBATCH_ACCOUNT" -p normal scripts/build_images.sh)
 
     local result_msg="\nBuild job submitted to SLURM.\n\n"
     result_msg+="  \Zb\Z2✔\Zn  Job ID: $job_id\n\n"
@@ -197,7 +183,6 @@ run_experiment() {
     local idx=$1
     local label="${LABELS[$idx]}"
     local dir="${DIRS[$idx]}"
-    local type="${TYPES[$idx]}"
     local total=$2
     local current=$3
 
@@ -206,11 +191,7 @@ run_experiment() {
            --infobox "\n  $label\n\nSubmitting to SLURM..." \
            7 72
 
-    if [ "$type" = "sbatch" ]; then
-        (cd "$dir" && sbatch --parsable -A a-g200 -p normal script/run_job_magnet.sh)
-    else
-        (cd "$dir" && bash scripts/launch_experiments.sh)
-    fi
+    (cd "$dir" && bash scripts/launch_experiments.sh)
 }
 
 launch_set() {
@@ -268,7 +249,7 @@ CHOICE=$(dialog --stdout \
     --colors \
     --menu "\nSelect action:\n" 19 82 8 \
     "build"  "Build images for selected experiments" \
-    "all"    "Launch all experiments  (11 jobs across all artifacts)" \
+    "all"    "Launch all 11 experiments" \
     "a1"     "\ZbArtifact 1\Zn  —  Trace Replay, Scaling, Poisson Generation" \
     "a2"     "\ZbArtifact 2\Zn  —  Routing Strategies" \
     "a3"     "\ZbArtifact 3\Zn  —  Ablation, ChatAlpaca, Mooncake, Lambda, Scale-up" \

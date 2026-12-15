@@ -67,6 +67,8 @@ struct RequestRecord {
     tpot_ms: Option<f64>,
     output_tokens: u32,
     error: String,
+    prompt_tokens: Option<u64>,
+    cached_tokens: Option<u64>,
 }
 
 // --- HELPERS ---
@@ -138,6 +140,8 @@ async fn send_request(
     let mut first_token_at: Option<Instant> = None;
     let mut token_times: Vec<Instant> = Vec::new();
     let mut output_tokens: u32 = 0;
+    let mut prompt_tokens = None;
+    let mut cached_tokens = None;
     let mut error = String::new();
 
     match client.post(&url).json(&payload).send().await {
@@ -181,6 +185,15 @@ async fn send_request(
                                     // Usagi sends usage in every chunk as a running total.
                                     // Update output_tokens each time; the last value is the final count.
                                     if let Some(usage) = v.get("usage").filter(|u| !u.is_null()) {
+                                        if let Some(pt) = usage.get("prompt_tokens").and_then(Value::as_u64) {
+                                            prompt_tokens = Some(pt);
+                                        }
+                                        if let Some(ct) = usage
+                                            .pointer("/prompt_tokens_details/cached_tokens")
+                                            .and_then(Value::as_u64)
+                                        {
+                                            cached_tokens = Some(ct);
+                                        }
                                         if let Some(ct) = usage
                                             .get("completion_tokens")
                                             .and_then(Value::as_u64)
@@ -259,6 +272,8 @@ async fn send_request(
         tpot_ms,
         output_tokens,
         error,
+        prompt_tokens,
+        cached_tokens,
     }
 }
 
@@ -359,6 +374,16 @@ async fn main() -> Result<()> {
     let rps = n_success as f64 / total_duration;
     let tps = total_tokens as f64 / total_duration;
 
+    let (cache_metrics_requests, cache_prompt_tokens, cache_cached_tokens) = successful
+        .iter()
+        .filter_map(|r| r.prompt_tokens.zip(r.cached_tokens))
+        .filter(|&(prompt, cached)| prompt > 0 && cached <= prompt)
+        .fold((0usize, 0u64, 0u64), |(n, p, c), (prompt, cached)| {
+            (n + 1, p + prompt, c + cached)
+        });
+    let cache_hit_ratio = (cache_prompt_tokens > 0)
+        .then(|| cache_cached_tokens as f64 / cache_prompt_tokens as f64);
+
     let summary: Vec<(&str, String)> = vec![
         ("n_total",          n_total.to_string()),
         ("n_success",        n_success.to_string()),
@@ -379,6 +404,10 @@ async fn main() -> Result<()> {
         ("tpot_p50_ms",      format!("{:.3}", percentile(&mut tpots, 50.0))),
         ("tpot_p90_ms",      format!("{:.3}", percentile(&mut tpots, 90.0))),
         ("tpot_p99_ms",      format!("{:.3}", percentile(&mut tpots, 99.0))),
+        ("cache_metrics_requests", cache_metrics_requests.to_string()),
+        ("cache_hit_ratio", cache_hit_ratio
+            .map(|v| format!("{v:.6}"))
+            .unwrap_or_default()),
     ];
 
     let sum_path = args.output.join("summary.csv");
@@ -396,6 +425,14 @@ async fn main() -> Result<()> {
     println!("  Total:      {}  |  Success: {}  |  Errors: {}", n_total, n_success, n_errors);
     println!("  Duration:   {:.2}s", total_duration);
     println!("  Throughput: {:.2} req/s  |  {:.1} tok/s", rps, tps);
+    if let Some(ratio) = cache_hit_ratio {
+        println!(
+            "  Cache hit:  {:.2}% of prompt tokens (metrics for {}/{} successful requests)",
+            ratio * 100.0, cache_metrics_requests, n_success,
+        );
+    } else {
+        println!("  Cache hit:  N/A (no cache metrics)");
+    }
     if !ttfts.is_empty() {
         println!(
             "  TTFT (ms):  mean={:.1}  p50={:.1}  p90={:.1}  p99={:.1}",

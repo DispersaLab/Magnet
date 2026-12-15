@@ -98,7 +98,8 @@ def load_metrics_for_lbr(root_dir):
     """For each server instance (metrics_N/ subdir) aggregate requests and tokens.
 
     Returns a DataFrame with columns:
-      Strategy, Run, Server, RequestCount, PromptTokens, CompletionTokens.
+      Strategy, Run, Server, RequestCount, PromptTokens, CompletionTokens,
+      CachedTokens, CachePromptTokens, CacheRequests.
     """
     records = []
     for strategy in os.listdir(root_dir):
@@ -116,6 +117,10 @@ def load_metrics_for_lbr(root_dir):
                 total_rows = 0
                 prompt_tokens = 0
                 completion_tokens = 0
+                cached_tokens = cache_prompt_tokens = cache_requests = 0
+                first_arrival = np.inf
+                last_completion = -np.inf
+                timed_requests = 0
                 for csv_file in glob.glob(os.path.join(metrics_dir, "*.csv")):
                     try:
                         df = pd.read_csv(csv_file)
@@ -124,6 +129,22 @@ def load_metrics_for_lbr(root_dir):
                             prompt_tokens += df['prompt_tokens'].sum()
                         if 'completion_tokens' in df.columns:
                             completion_tokens += df['completion_tokens'].sum()
+                        if {'timestamp', 'e2e_latency'}.issubset(df.columns):
+                            arrival = pd.to_numeric(df['timestamp'], errors='coerce')
+                            elapsed = pd.to_numeric(df['e2e_latency'], errors='coerce')
+                            completion = arrival + elapsed
+                            valid_times = arrival.gt(0) & elapsed.ge(0) & np.isfinite(completion)
+                            if valid_times.any():
+                                first_arrival = min(first_arrival, arrival[valid_times].min())
+                                last_completion = max(last_completion, completion[valid_times].max())
+                                timed_requests += int(valid_times.sum())
+                        if {'prompt_tokens', 'cached_tokens'}.issubset(df.columns):
+                            prompt = pd.to_numeric(df['prompt_tokens'], errors='coerce')
+                            cached = pd.to_numeric(df['cached_tokens'], errors='coerce')
+                            valid = prompt.gt(0) & cached.ge(0) & cached.le(prompt)
+                            cached_tokens += cached[valid].sum()
+                            cache_prompt_tokens += prompt[valid].sum()
+                            cache_requests += valid.sum()
                     except Exception as e:
                         print(f"Warning: Could not load {csv_file}: {e}")
                 if total_rows > 0:
@@ -134,11 +155,81 @@ def load_metrics_for_lbr(root_dir):
                         'RequestCount': total_rows,
                         'PromptTokens': prompt_tokens,
                         'CompletionTokens': completion_tokens,
+                        'CachedTokens': cached_tokens,
+                        'CachePromptTokens': cache_prompt_tokens,
+                        'CacheRequests': cache_requests,
+                        'FirstArrival': first_arrival,
+                        'LastCompletion': last_completion,
+                        'TimedRequests': timed_requests,
                     })
     if not records:
         print("Warning: No metrics_N/ directories with CSV data found.")
         return pd.DataFrame()
     return pd.DataFrame(records)
+
+
+
+GPU_METRICS = ["GPU", "memUsed", "memReserved"]
+RUN_KEYS = ["Strategy", "Run"]
+
+
+def usagi_window(servers, expected_requests, device_count):
+    if len(servers) != device_count:
+        raise ValueError(f"Usagi metrics from {len(servers)}/{device_count} backends")
+    valid = servers["TimedRequests"].sum()
+    if valid != expected_requests or valid != servers["RequestCount"].sum():
+        raise ValueError(f"Usagi timestamps for {valid}/{expected_requests} requests")
+    first = servers["FirstArrival"].min()
+    last = servers["LastCompletion"].max()
+    if not np.isfinite(first) or not np.isfinite(last) or first >= last:
+        raise ValueError("Invalid Usagi request interval")
+    return first, last
+
+
+def gpu_run_means(samples, window, run_label):
+    if samples.empty:
+        return []
+    first, last = window
+    result = []
+    for device, gpu in samples.groupby("GPU_ID"):
+        gpu = gpu.reindex(columns=["time", *GPU_METRICS]).apply(pd.to_numeric, errors="coerce")
+        gpu = gpu.loc[np.isfinite(gpu).all(axis=1)]
+        epoch = gpu["time"].to_numpy() / 1e9
+        # The monitor samples at 1 Hz. Allow one sample of uncertainty at each edge.
+        gaps = np.diff(epoch)
+        within = (epoch[:-1] < last) & (epoch[1:] > first)
+        selected = gpu.loc[(epoch >= first) & (epoch <= last), GPU_METRICS]
+        if (selected.empty or epoch[0] > first + 1.5 or epoch[-1] < last - 1.5
+                or (gaps <= 0).any() or (gaps[within] > 3).any()):
+            print(f"Warning: {run_label}: GPU {device} does not cover the Usagi interval")
+            continue
+        result.append({"GPU_ID": device, "Samples": len(selected), **selected.mean().to_dict()})
+    return result
+
+
+def aggregate_gpu_metrics(summary, samples, servers):
+    gpu_groups = dict(tuple(samples.groupby(RUN_KEYS))) if not samples.empty else {}
+    server_groups = dict(tuple(servers.groupby(RUN_KEYS))) if not servers.empty else {}
+    records = []
+    for _, row in summary.iterrows():
+        key = tuple(row[name] for name in RUN_KEYS)
+        label = "/".join(key)
+        expected = row.get("cache_metrics_requests", np.nan)
+        if pd.isna(expected):
+            expected = row["n_success"]
+        try:
+            window = usagi_window(server_groups.get(key, pd.DataFrame()), expected, 4)
+        except ValueError as error:
+            print(f"Warning: {label}: {error}")
+            continue
+        devices = gpu_run_means(gpu_groups.get(key, pd.DataFrame()), window, label)
+        if len(devices) != 4:
+            print(f"Warning: {label}: GPU coverage {len(devices)}/4")
+        records.extend({**dict(zip(RUN_KEYS, key)), **device} for device in devices)
+    runs = pd.DataFrame(records, columns=[*RUN_KEYS, "GPU_ID", "Samples", *GPU_METRICS])
+    agg = runs.groupby(["Strategy", "GPU_ID"])[GPU_METRICS].agg(["mean", "std", "count"])
+    agg.columns = [f"{metric}_{stat}" for metric, stat in agg.columns]
+    return agg.reset_index()
 
 
 def compute_lbr(lbr_data):
@@ -267,6 +358,17 @@ def analyze_directory(root_dir, output_prefix):
     lbr_df = compute_lbr(lbr_data) if not lbr_data.empty else pd.DataFrame()
     x_positions = np.arange(len(strategies))
 
+    cache_stats = {}
+    if not lbr_data.empty:
+        cache_cols = ['CachedTokens', 'CachePromptTokens', 'CacheRequests']
+        cache_runs = lbr_data.groupby(['Strategy', 'Run'])[cache_cols].sum()
+        runs = df_summary.set_index(['Strategy', 'Run'])
+        expected = runs.get('cache_metrics_requests', runs['n_success']).fillna(runs['n_success'])
+        valid = (cache_runs['CacheRequests'].eq(expected.reindex(cache_runs.index))
+                 & cache_runs['CachePromptTokens'].gt(0))
+        ratios = cache_runs.loc[valid, 'CachedTokens'] / cache_runs.loc[valid, 'CachePromptTokens']
+        cache_stats = ratios.groupby(level='Strategy').agg(['mean', 'std']).to_dict('index')
+
     # Aggregate performance metrics across runs: mean ± std(ddof=1) per strategy.
     # n_total / n_success are constant across runs — take first value.
     perf_cols = ['rps', 'tokens_per_s', 'latency_mean_ms', 'ttft_mean_ms', 'tpot_mean_ms']
@@ -362,13 +464,14 @@ def analyze_directory(root_dir, output_prefix):
     # ---------------------------------------------------------
     # 3. GPU Metrics Processing & Plotting (Grouped Bar Chart)
     # ---------------------------------------------------------
-    if not df_gpu.empty:
+    gpu_agg = aggregate_gpu_metrics(df_summary, df_gpu, lbr_data)
+    if not gpu_agg.empty:
         # Filter strategies that have GPU data
-        gpu_strategies = [s for s in strategies if s in df_gpu['Strategy'].unique()]
+        gpu_strategies = [s for s in strategies if s in gpu_agg['Strategy'].unique()]
         gpu_x_positions = np.arange(len(gpu_strategies))
         
         # Find unique GPU IDs (e.g., '0', '1', '2', '3') and sort
-        gpu_ids = sorted(df_gpu['GPU_ID'].unique())
+        gpu_ids = sorted(gpu_agg['GPU_ID'].unique())
         n_gpus = len(gpu_ids)
         
         # Calculate widths for grouped bars
@@ -382,26 +485,20 @@ def analyze_directory(root_dir, output_prefix):
             (axes[2], 'memReserved', 'Memory (MB)', 'Avg Memory Reserved')
         ]
         
-        # Aggregate by calculating the mean per Strategy AND per single GPU
-        gpu_agg = df_gpu.groupby(['Strategy', 'GPU_ID']).mean(numeric_only=True).reset_index()
-        
         for ax, m, yl, t in gpu_metrics_cfg:
             for j, g_id in enumerate(gpu_ids):
                 # Offset to place bars side-by-side (e.g., if there are 4 GPUs, move them left and right of the center)
                 pos = gpu_x_positions + (j - n_gpus/2 + 0.5) * single_bar_width
                 
-                vals = []
-                for strat in gpu_strategies:
-                    mask = (gpu_agg['Strategy'] == strat) & (gpu_agg['GPU_ID'] == g_id)
-                    if mask.any():
-                        vals.append(gpu_agg.loc[mask, m].values[0])
-                    else:
-                        vals.append(0)
-                        
-                # Use COLORBLIND_COLORS to differentiate GPUs in this plot
-                ax.bar(pos, vals, width=single_bar_width, label=f'GPU {g_id}', 
+                device = gpu_agg[gpu_agg['GPU_ID'] == g_id].set_index('Strategy').reindex(gpu_strategies)
+                vals = device[f'{m}_mean'].to_numpy()
+                err = device[f'{m}_std'].to_numpy()
+                ax.bar(pos, vals, width=single_bar_width, label=f'GPU {g_id}',
                        color=COLORBLIND_COLORS[j % len(COLORBLIND_COLORS)])
-                
+                measured = np.isfinite(err)
+                ax.errorbar(pos[measured], vals[measured], yerr=err[measured],
+                            fmt='none', ecolor='black', capsize=2)
+
             style_ax(ax, gpu_x_positions, gpu_strategies, yl, t)
             
         # Place the legend below the figure
@@ -413,7 +510,7 @@ def analyze_directory(root_dir, output_prefix):
         fig.savefig(f'{output_prefix}_gpu_aggregates.pdf', bbox_inches='tight')
         plt.close()
     else:
-        print("Warning: No gpu_metrics_*.csv data processed.")
+        print("Warning: No GPU monitors cover a complete Usagi interval.")
 
     # ---------------------------------------------------------
     # 4. Load Imbalance Ratio — per-run and summary plots
@@ -426,17 +523,15 @@ def analyze_directory(root_dir, output_prefix):
 
     # --- PRINT GLOBAL SUMMARIES ---
     print(f"\n{'#'*105}\nTEST SUMMARY METRICS\n{'#'*105}")
-    print(f"{'Strategy':<15} | {'RPS (mean±std)':<14} | {'TTFT ms (mean±std)':<14} | {'Latency ms (mean±std)':<16} | {'Success Ratio':<20} | {'GPU Util (Per Device)':<25}")
+    print(f"{'Strategy':<15} | {'RPS (mean±std)':<14} | {'TTFT ms (mean±std)':<14} | {'Latency ms (mean±std)':<16} | {'Success Ratio':<20} | {'GPU Util (Per Device)':<25} | {'KV-cache hit ratio'}")
     print("-" * 105)
     
     # Prepare a dictionary to print the average utilization for each GPU to the screen
     gpu_stats = {}
-    if not df_gpu.empty:
-        agg = df_gpu.groupby(['Strategy', 'GPU_ID']).mean(numeric_only=True).reset_index()
-        for strat in agg['Strategy'].unique():
-            strat_data = agg[agg['Strategy'] == strat].sort_values('GPU_ID')
-            # Create a string like: [75.0%, 82.1%, 80.5%, 79.2%]
-            utils = [f"{row['GPU']:.1f}%" for _, row in strat_data.iterrows()]
+    if not gpu_agg.empty:
+        for strat, strat_data in gpu_agg.groupby('Strategy'):
+            utils = [f"GPU {row['GPU_ID']}: {row['GPU_mean']:.1f}% (n={row['GPU_count']})"
+                     for _, row in strat_data.sort_values('GPU_ID').iterrows()]
             gpu_stats[strat] = "[" + ", ".join(utils) + "]"
             
     n_runs_per_strat = df_summary.groupby('Strategy').size().to_dict()
@@ -450,7 +545,13 @@ def analyze_directory(root_dir, output_prefix):
         success_ratio = (n_succ / n_tot * 100) if n_tot > 0 else 0
         n_runs = n_runs_per_strat.get(strat, 1)
         gpu_util_str = gpu_stats.get(strat, "N/A")
-        print(f"{strat:<15} | {rps_str:<14} | {ttft_str:<14} | {lat_str:<16} | {success_ratio:>5.2f}% ({n_succ}/{n_tot}) [n={n_runs}] | {gpu_util_str:<25}")
+        cache = cache_stats.get(strat)
+        cache_text = "N/A"
+        if cache:
+            cache_sd = cache['std']
+            sd_text = f" ± {100 * cache_sd:.2f}" if pd.notna(cache_sd) else " (SD N/A)"
+            cache_text = f"{cache['mean']:.2%}{sd_text}"
+        print(f"{strat:<15} | {rps_str:<14} | {ttft_str:<14} | {lat_str:<16} | {success_ratio:>5.2f}% ({n_succ}/{n_tot}) [n={n_runs}] | {gpu_util_str:<25} | {cache_text}")
 
     if not lbr_df.empty:
         print(f"\n{'#'*105}\nLOAD IMBALANCE RATIO  (LIR = max / mean across servers, 1.0 = perfect)\n{'#'*105}")
@@ -466,6 +567,71 @@ def analyze_directory(root_dir, output_prefix):
             print(f"    per-server (last run): {', '.join(parts)}")
         print()
         # Aggregate LIR table (already printed by plot_load_ratio — skip duplicate)
+
+    scheduled_runs = []
+    for (strategy, run), summary in df_summary.groupby(['Strategy', 'Run']):
+        metrics = {}
+        if len(summary) == 1:
+            row = summary.iloc[0]
+            path = os.path.join(root_dir, strategy, run, "requests.csv")
+            try:
+                requests = pd.read_csv(
+                    path, usecols=['error', 'latency_ms', 'send_delay_ms', 'ttft_ms'],
+                    dtype={'error': str},
+                )
+                metrics = scheduled_run_metrics(requests, row['n_total'], row['n_success'])
+            except (OSError, ValueError):
+                pass
+        scheduled_runs.append({'Strategy': strategy, 'Run': run, **metrics})
+    print_scheduled_summary(pd.DataFrame(scheduled_runs))
+
+
+def scheduled_run_metrics(requests, n_total, n_success):
+    columns = ['latency_ms', 'send_delay_ms', 'ttft_ms']
+    if len(requests) != n_total or not set(columns + ['error']).issubset(requests):
+        return {}
+    ok = requests.loc[requests['error'].isna(), columns]
+    if ok.empty or len(ok) != n_success:
+        return {}
+
+    values = ok.apply(pd.to_numeric, errors='coerce')
+    values = values.where(np.isfinite(values) & values.ge(0))
+    delay = values['send_delay_ms']
+    latency = values['latency_ms'] + delay
+    ttft = (values['ttft_ms'] + delay)[ok['ttft_ms'].notna()]
+    return {
+        'scheduled_latency_s': latency.mean() / 1000 if latency.notna().all() else np.nan,
+        'dispatch_delay_ms': delay.mean() if delay.notna().all() else np.nan,
+        'scheduled_ttft_ms': ttft.mean() if ttft.notna().all() else np.nan,
+    }
+
+
+def print_scheduled_summary(runs):
+    labels = {
+        'scheduled_latency_s': 'Latency from scheduled arrival (s)',
+        'dispatch_delay_ms': 'Dispatch delay (ms)',
+        'scheduled_ttft_ms': 'TTFT from scheduled arrival (ms)',
+    }
+    rows = [['Strategy', *labels.values()]]
+    for strategy, group in runs.groupby('Strategy'):
+        row = [strategy]
+        for column in labels:
+            values = group.get(column, pd.Series(dtype=float)).dropna()
+            text = f"{values.mean():.4f}" if not values.empty else "N/A"
+            if len(values) > 1:
+                text += f" ± {values.std(ddof=1):.4f}"
+            if 0 < len(values) < len(group):
+                text += f" ({len(values)}/{len(group)} runs)"
+            row.append(text)
+        rows.append(row)
+
+    widths = [max(map(len, column)) for column in zip(*rows)]
+    print("\nScheduled-arrival metrics")
+    for row in (rows[0], ['-' * width for width in widths], *rows[1:]):
+        print(f"{row[0]:<{widths[0]}} | " + " | ".join(
+            f"{value:>{width}}" for value, width in zip(row[1:], widths[1:])
+        ))
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Analyze summary logs and multi-GPU metrics")

@@ -2,6 +2,7 @@ image = "${SCRATCH}/ce-images/proxy.sqsh"
 
 mounts = [
     "/capstor",
+    "/ritom",
     "/iopsstor"
 ] 
 

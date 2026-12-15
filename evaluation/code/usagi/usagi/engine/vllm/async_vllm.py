@@ -25,7 +25,8 @@ from usagi.api.models.openai import (
     ChatCompletionResponse, 
     ChatCompletionRequest, 
     CompletionResponse, 
-    Usage
+    Usage,
+    PromptTokenUsageInfo
 )
 
 # Configure logging
@@ -58,7 +59,7 @@ class AsyncVLLMEngine(Strategy):
                 self.metrics_file = os.path.join(self.metrics_dir, filename)
                 self.metrics_fh = open(self.metrics_file, "w", newline='')
                 self.metrics_writer = csv.writer(self.metrics_fh)
-                self.metrics_writer.writerow(["request_id", "timestamp", "queue_time", "processing_time", "e2e_latency", "prefill", "prompt_tokens", "completion_tokens"])
+                self.metrics_writer.writerow(["request_id", "timestamp", "queue_time", "processing_time", "e2e_latency", "prefill", "prompt_tokens", "completion_tokens", "cached_tokens"])
                 self.metrics_fh.flush()
                 logger.info(f"Metrics collection enabled. Saving to {self.metrics_file}")
 
@@ -122,7 +123,7 @@ class AsyncVLLMEngine(Strategy):
                 processing_time = end_time_ts - scheduled_ts
                 prefill = first_token_ts - scheduled_ts
 
-                row = [req_id, arrival_time_wall, queue_time, processing_time, e2e_latency, prefill, prompt_tokens, completion_tokens]
+                row = [req_id, arrival_time_wall, queue_time, processing_time, e2e_latency, prefill, prompt_tokens, completion_tokens, entry.get("cached_tokens")]
 
                 loop = asyncio.get_running_loop()
                 await loop.run_in_executor(self.metrics_executor, self._write_metric_to_disk, row)
@@ -139,6 +140,42 @@ class AsyncVLLMEngine(Strategy):
             self.metrics_fh.flush()
         except Exception as e:
             logger.error(f"Failed to write metric to disk: {e}")
+
+    def _empty_response(self, request: ChatCompletionRequest | CompletionRequest, prompt: str) -> Response:
+        inputs = self.engine.input_processor.input_preprocessor.preprocess(prompt)
+        prompt_tokens = len(inputs["prompt_token_ids"])
+        fields = {
+            "id": f"cmpl-{random_uuid()}",
+            "model": settings.MODEL_NAME,
+            "created": int(time.time()),
+            "usage": Usage(prompt_tokens=prompt_tokens, completion_tokens=0, total_tokens=prompt_tokens),
+        }
+        if isinstance(request, ChatCompletionRequest):
+            response = ChatCompletionResponse(
+                **fields,
+                object="chat.completion.chunk" if request.stream else "chat.completion",
+                choices=[ChatCompletionResponseChoice(
+                    index=i,
+                    delta=Delta(role="assistant", content="") if request.stream else None,
+                    message=None if request.stream else Message(role="assistant", content=""),
+                    finish_reason="length",
+                ) for i in range(request.n)],
+            )
+        else:
+            response = CompletionResponse(
+                **fields,
+                object="text_completion.chunk" if request.stream else "text_completion",
+                choices=[CompletionResponseChoice(index=i, text="", finish_reason="length")
+                         for i in range(request.n)],
+            )
+        if not request.stream:
+            return JSONResponse(status_code=200, content=response.model_dump())
+
+        async def stream_result() -> AsyncGenerator[bytes, None]:
+            yield f"data: {response.model_dump_json()}\n\n".encode("utf-8")
+            yield b"data: [DONE]\n\n"
+
+        return StreamingResponse(stream_result(), media_type="text/event-stream")
 
     async def generate(self, request: ChatCompletionRequest, raw_request: Request) -> Response:
         """
@@ -159,6 +196,9 @@ class AsyncVLLMEngine(Strategy):
                 tokenize=False,
                 add_generation_prompt=True,
             )
+
+            if request.max_tokens == 0:
+                return self._empty_response(request, prompt)
 
             # Create sampling parameters
             sampling_params = SamplingParams(
@@ -211,7 +251,10 @@ class AsyncVLLMEngine(Strategy):
                     usage = Usage(
                         prompt_tokens=prompt_tokens,
                         completion_tokens=completion_tokens,
-                        total_tokens=prompt_tokens + completion_tokens
+                        total_tokens=prompt_tokens + completion_tokens,
+                        prompt_tokens_details=PromptTokenUsageInfo(
+                            cached_tokens=result.num_cached_tokens
+                        ),
                     )
 
                     response = ChatCompletionResponse(
@@ -240,6 +283,7 @@ class AsyncVLLMEngine(Strategy):
                                     "first_token_ts": result.metrics.first_token_ts,
                                     "prompt_tokens": prompt_tokens,
                                     "completion_tokens": completion_tokens,
+                                    "cached_tokens": getattr(result, "num_cached_tokens", None),
                                 })
                         else:
                             logger.info(f"No metrics available for request {request_id}")
@@ -288,6 +332,7 @@ class AsyncVLLMEngine(Strategy):
                             "first_token_ts": final_result.metrics.first_token_ts,
                             "prompt_tokens": prompt_tokens,
                             "completion_tokens": completion_tokens,
+                            "cached_tokens": getattr(final_result, "num_cached_tokens", None),
                         })
                 else:
                     logger.info(f"No metrics available for request {request_id}")
@@ -295,7 +340,10 @@ class AsyncVLLMEngine(Strategy):
             usage = Usage(
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
-                total_tokens=prompt_tokens + completion_tokens
+                total_tokens=prompt_tokens + completion_tokens,
+                prompt_tokens_details=PromptTokenUsageInfo(
+                    cached_tokens=getattr(final_result, "num_cached_tokens", None)
+                ),
             )
 
             response = ChatCompletionResponse(
@@ -328,6 +376,9 @@ class AsyncVLLMEngine(Strategy):
         arrival_time_wall = time.time()
 
         try:
+            if request.max_tokens == 0:
+                return self._empty_response(request, request.prompt)
+
             sampling_params = SamplingParams(
                 n=request.n,
                 max_tokens=request.max_tokens,
@@ -368,7 +419,10 @@ class AsyncVLLMEngine(Strategy):
                     usage = Usage(
                         prompt_tokens=prompt_tokens,
                         completion_tokens=completion_tokens,
-                        total_tokens=prompt_tokens + completion_tokens
+                        total_tokens=prompt_tokens + completion_tokens,
+                        prompt_tokens_details=PromptTokenUsageInfo(
+                            cached_tokens=result.num_cached_tokens
+                        ),
                     )
                     
                     response = CompletionResponse(
@@ -397,6 +451,7 @@ class AsyncVLLMEngine(Strategy):
                                     "first_token_ts": result.metrics.first_token_ts,
                                     "prompt_tokens": prompt_tokens,
                                     "completion_tokens": completion_tokens,
+                                    "cached_tokens": getattr(result, "num_cached_tokens", None),
                                 })
                         else:
                             logger.info(f"No metrics available for request {request_id}")
@@ -442,6 +497,7 @@ class AsyncVLLMEngine(Strategy):
                             "first_token_ts": final_result.metrics.first_token_ts,
                             "prompt_tokens": prompt_tokens,
                             "completion_tokens": completion_tokens,
+                            "cached_tokens": getattr(final_result, "num_cached_tokens", None),
                         })
                 else:
                     logger.info(f"No metrics available for request {request_id}")
@@ -449,7 +505,10 @@ class AsyncVLLMEngine(Strategy):
             usage = Usage(
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
-                total_tokens=prompt_tokens + completion_tokens
+                total_tokens=prompt_tokens + completion_tokens,
+                prompt_tokens_details=PromptTokenUsageInfo(
+                    cached_tokens=getattr(final_result, "num_cached_tokens", None)
+                ),
             )
             
             response = CompletionResponse(

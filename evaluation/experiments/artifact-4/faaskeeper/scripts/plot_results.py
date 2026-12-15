@@ -361,10 +361,17 @@ def figure_ecdf(runs: list, function: str, out_path: str, logx: bool = False) ->
     if not rates or not order:
         return
 
-    # Double-column figure: 8 offered rates as a 2x4 grid.
     ncol = 4
     nrow = -(-len(rates) // ncol)
-    fig, axes = plt.subplots(nrow, ncol, figsize=(7.0, 1.5 * nrow + 0.5), sharey=True)
+    panel_width, panel_height = 1.37, 0.7032  # Ablation ECDF dimensions in inches
+    left, right, bottom, top = 0.35, 0.11, 0.58, 0.20
+    hgap, vgap = 0.075, 0.25
+    width = left + ncol * panel_width + (ncol - 1) * hgap + right
+    height = bottom + nrow * panel_height + (nrow - 1) * vgap + top
+    fig, axes = plt.subplots(nrow, ncol, figsize=(width, height), sharey=True)
+    fig.subplots_adjust(left=left / width, right=1 - right / width,
+                        bottom=bottom / height, top=1 - top / height,
+                        wspace=hgap / panel_width, hspace=vgap / panel_height)
     axes = np.atleast_1d(axes).ravel()
 
     for ax, rate in zip(axes, rates):
@@ -389,13 +396,11 @@ def figure_ecdf(runs: list, function: str, out_path: str, logx: bool = False) ->
         axes[i].set_ylabel("CDF")
 
     styles = [series_style(k, order) for k in order]
-    fig.suptitle("ECDF — End-to-end Latency")
-    fig.supxlabel("Time (s)", y=0.2)
+    fig.supxlabel("Time (s)", y=0.34 / height)
     handles = [plt.Line2D([0], [0], color=s["color"], linestyle=s["linestyle"], lw=1.5)
                for s in styles]
     fig.legend(handles, [s["label"] for s in styles], loc="lower center",
-               bbox_to_anchor=(0.5, 0.12), ncol=min(len(styles), 4), frameon=False)
-    fig.tight_layout(rect=[0, 0.20, 1, 0.97], pad=0.4)
+               bbox_to_anchor=(0.5, 0.07 / height), ncol=min(len(styles), 4), frameon=False)
     fig.savefig(out_path, format="pdf", bbox_inches="tight", dpi=300)
     plt.close(fig)
     print(f"wrote {out_path}")

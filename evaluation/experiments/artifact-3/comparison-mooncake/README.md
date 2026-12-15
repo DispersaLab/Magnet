@@ -10,6 +10,8 @@ This artifact provides guidelines to reproduce the comparison presented in Secti
 - Magnet (see [magnet/README.md](../../../../magnet/README.md))
 - llm-kvcache-affinity plugin (see [code/llm-kvcache-affinity/README.md](../../../code/llm-kvcache-affinity/README.md))
 - GuideLLM 0.3.1 (see [dependencies/guidellm/README.md](../../../dependencies/guidellm-0.3.1/README.md))
+- vLLM Router 0.1.12 for Round Robin and Cache Aware (see [dependencies/vllm-router/README.md](../../../dependencies/vllm-router/README.md))
+- vLLM Router 0.1.17 for KV Aware (see [dependencies/vllm-router-0.1.17/README.md](../../../dependencies/vllm-router-0.1.17/README.md))
 
 ## Hardware Requirements
 
@@ -39,7 +41,7 @@ mv processed_toolagent_trace.csv ../../experiments/artifact-3/comparison-mooncak
 
 ## Workflow - Common Server Setup
 
-All three experiments use the same Usagi server configuration unless noted otherwise. On each of the 4 **server nodes**, define the following parameters:
+All strategies use the same Usagi server configuration. On each of the 4 **server nodes**, define the following parameters.
 
 ```bash
 ENGINE="vllm-async"
@@ -71,10 +73,12 @@ usagi \
   --max-num-seqs 512 \
   --max-num-batched-tokens 8192 \
   --prefix-caching-hash-algo "sha256_cbor" \
-  --kv-events-config '{"enable_kv_cache_events": true, "replay_endpoint": "tcp://*:5558"}' &
+  --kv-events-config '{"enable_kv_cache_events": true, "replay_endpoint": "tcp://*:5558"}' \
+  --metrics \
+  --metrics-dir "${RESULTS_DIR}/metrics_${N}/" &
 ```
 
-On the **client node**, set `SERVER_IP`, `TRACE_PATH`, and `RESULTS_DIR` in [scripts/run_experiment.sh](scripts/run_experiment.sh), then run from the `comparison-mooncake/` directory:
+On the **client node**, set `SERVER_IP`, `DATASET_PATH` (`data/processed_toolagent_trace.csv`), and `RESULTS_DIR` in [scripts/run_experiment.sh](scripts/run_experiment.sh). Set `ROUTER_URL` to `http://${SERVER_IP}:${ROUTER_PORT}/api` for Magnet or `http://${SERVER_IP}:${ROUTER_PORT}` for vLLM Router. Run from the `comparison-mooncake/` directory:
 
 ```bash
 ./scripts/run_experiment.sh
@@ -136,7 +140,7 @@ On the **client node**, run `./scripts/run_experiment.sh` as described above.
 
 ### Metrics
 
-Each Usagi instance is started with `--metrics`, writing a per-request log to `metrics_<N>/metrics.csv` (one directory per server) inside each run folder, for every strategy. [comparison.py](scripts/comparison.py) uses these to compute the **Load Imbalance Ratio (LIR, by total tokens)** across instances.
+Each Usagi instance is started with `--metrics`, writing a per-request log to `metrics_<N>/metrics.csv` (one directory per server) inside each run folder, for every strategy. [comparison.py](scripts/comparison.py) uses these to compute the **Load Imbalance Ratio (LIR, by total tokens)** and **KV-cache hit ratio**.
 
 Magnet also exposes a `GET /metrics` JSON endpoint with aggregate request/cache/load stats, scraped by [scripts/run_job_magnet.sh](scripts/run_job_magnet.sh) into `results/magnet_metrics.csv` after each run.
 
@@ -179,6 +183,34 @@ vllm-router \
 
 On the **client node**, run `./scripts/run_experiment.sh` as described above.
 
+## Workflow - vLLM Router KV Aware
+
+On the **router node**, use vLLM Router 0.1.17.
+
+```bash
+vllm-router \
+  --host "0.0.0.0" \
+  --port ${ROUTER_PORT} \
+  --worker-urls \
+    "http://${SERVER_IP_1}:8000/api" \
+    "http://${SERVER_IP_2}:8000/api" \
+    "http://${SERVER_IP_3}:8000/api" \
+    "http://${SERVER_IP_4}:8000/api" \
+  --policy kv_aware \
+  --kv-event-model "openai/gpt-oss-20b" \
+  --kv-event-block-size 16 \
+  --kv-event-source "http://${SERVER_IP_1}:8000/api=tcp://${SERVER_IP_1}:5557" \
+  --kv-event-source "http://${SERVER_IP_2}:8000/api=tcp://${SERVER_IP_2}:5557" \
+  --kv-event-source "http://${SERVER_IP_3}:8000/api=tcp://${SERVER_IP_3}:5557" \
+  --kv-event-source "http://${SERVER_IP_4}:8000/api=tcp://${SERVER_IP_4}:5557" \
+  --kv-event-replay-source "http://${SERVER_IP_1}:8000/api=tcp://${SERVER_IP_1}:5558" \
+  --kv-event-replay-source "http://${SERVER_IP_2}:8000/api=tcp://${SERVER_IP_2}:5558" \
+  --kv-event-replay-source "http://${SERVER_IP_3}:8000/api=tcp://${SERVER_IP_3}:5558" \
+  --kv-event-replay-source "http://${SERVER_IP_4}:8000/api=tcp://${SERVER_IP_4}:5558" &
+```
+
+On the **client node**, run `./scripts/run_experiment.sh` as described above.
+
 ## Aggregating Results and Generating Plots
 
 [comparison.py](scripts/comparison.py) reads results across strategies and runs, then produces publication-ready PDF plots and a summary table.
@@ -189,17 +221,21 @@ The `job_xxxx/` folders are generated directly by the benchmark — just copy th
 
 ```text
 results/
-├── magnet/
+├── magnet_lp_0.01/
 │   └── job_xxxx/
-│       ├── window_0.csv
+│       ├── window_0.json
 │       └── metrics_<N>/        # per-instance Usagi --metrics logs (N = 1..4)
 ├── vllm_router_rr/
 │   └── job_xxxx/
-│       ├── window_0.csv
+│       ├── window_0.json
 │       └── metrics_<N>/
-└── vllm_router_cache_aware/
+├── vllm_router_cache_aware/
+│   └── job_xxxx/
+│       ├── window_0.json
+│       └── metrics_<N>/
+└── vllm_router_precise/
     └── job_xxxx/
-        ├── window_0.csv
+        ├── window_0.json
         └── metrics_<N>/
 ```
 
@@ -208,10 +244,23 @@ To compare across multiple independent runs, add more `job_xxxx/` folders (one p
 ### Running the Script
 
 ```bash
-python3 comparison.py <root_dir> --output <output_prefix>
+python3 scripts/comparison.py <root_dir> --output <output_prefix>
 ```
 
 | Argument   | Default      | Description                                           |
 | ---------- | ------------ | ----------------------------------------------------- |
 | `root_dir` | *(required)* | Root directory containing `strategy/run/` subfolders  |
 | `--output` | `comparison` | Prefix for all output files                           |
+
+With SciPy 1.15 or later, run `python3 scripts/statistical_significance.py <root_dir> --magnet magnet_lp_0.01` on the same results directory to compare Magnet against each baseline using two-sided Welch tests with Holm-adjusted p-values and 95% bootstrap confidence intervals for relative changes.
+
+### SLO Attainment
+
+[scripts/slo_attainment.py](scripts/slo_attainment.py) compares joint TTFT and TPOT attainment on both workloads. Use the ChatAlpaca results root with `requests.csv` and the Mooncake results root with `window_0.json` in each `job_*/` directory.
+
+```bash
+python3 scripts/slo_attainment.py /path/to/chatalpaca/results /path/to/mooncake/results \
+  --ttft-ms 250 --tpot-ms 100 --alpha 8 4 2 1 0.5 0.25 0.125
+```
+
+The example shows the default thresholds and scales.

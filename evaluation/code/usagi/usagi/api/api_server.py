@@ -1,10 +1,12 @@
 import logging
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from usagi.api.models.openai import ChatCompletionRequest, CompletionRequest
 from usagi.engine.utils import list_models
 from usagi.engine.backend import AsyncBackend, get_backend
+from usagi.engine.vllm.async_vllm import AsyncVLLMEngine
 from usagi.utils import fake_delay_if_needed
+from usagi.utils.config import settings
 
 
 logger = logging.getLogger(__name__)
@@ -51,3 +53,24 @@ async def completion(request: CompletionRequest, raw_request: Request, backend: 
     return await backend.completion(request, raw_request)
 
 
+@router.post("/completions/render")
+async def render(
+    request: CompletionRequest,
+    backend: AsyncBackend = Depends(get_backend),
+):
+    strategy = backend.strategy
+    if not isinstance(strategy, AsyncVLLMEngine):
+        raise HTTPException(501, "Rendering requires vllm-async")
+    if request.model != settings.MODEL_NAME:
+        raise HTTPException(404, "Unknown model")
+
+    engine = strategy.engine
+    if engine.model_config.is_encoder_decoder:
+        raise HTTPException(501, "Only decoder-only text prompts are supported")
+    try:
+        inputs = engine.input_processor.input_preprocessor.preprocess(request.prompt)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if inputs["type"] != "token":
+        raise HTTPException(501, "Only text token inputs are supported")
+    return {"token_ids": inputs["prompt_token_ids"]}

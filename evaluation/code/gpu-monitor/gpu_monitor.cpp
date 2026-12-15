@@ -138,7 +138,7 @@ void get_slow_device_utilization(int device_id) {
               << util.memoryTotal << ","
               << util.memoryFree << ","
               << util.memoryUsed << ","
-              << util.memoryReserved << "\n";
+              << util.memoryReserved << std::endl;
   }
 
   pclose(pipe);
@@ -191,7 +191,7 @@ int main(int argc, char *argv[]) {
                   << (util.memoryTotal / (1024 * 1024)) << ","
                   << (util.memoryFree / (1024 * 1024)) << ","
                   << (util.memoryUsed / (1024 * 1024)) << ","
-                  << (util.memoryReserved / (1024 * 1024)) << "\n";
+                  << (util.memoryReserved / (1024 * 1024)) << std::endl;
 
         std::this_thread::sleep_for(std::chrono::milliseconds(1000));
       }

@@ -174,7 +174,7 @@ To compare across multiple independent runs, add more `job_xxxx/` folders (one p
 ### Running the Script
 
 ```bash
-python3 comparison.py <root_dir> --output <output_prefix> --bucket <bucket>
+python3 scripts/comparison.py <root_dir> --output <output_prefix> --bucket <bucket>
 ```
 
 | Argument   | Default      | Description                                           |

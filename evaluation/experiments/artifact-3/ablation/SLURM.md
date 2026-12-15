@@ -77,6 +77,12 @@ For the Only Push + Least Loaded routing:
 sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet_only_push_ll.sh
 ```
 
+For the Only Push + Precise routing:
+
+```bash
+sbatch --parsable -A a-g200 -p normal scripts/run_job_magnet_only_push_precise.sh
+```
+
 To submit all variants at once:
 
 ```bash

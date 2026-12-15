@@ -329,6 +329,71 @@ def analyze_directory(root_dir, output_prefix, bucket_str):
 
         print(f"{strat:<15} | {rps:<8.2f} | {ttft:<9.2f} | {lat:<12.2f} | {success_ratio:>5.2f}% ({int(n_succ)}/{int(n_tot)}) | {gpu_util_str:<12} | {bd:<14} | {bi:<10} | {bim:<13}")
 
+    scheduled_runs = []
+    for (strategy, run), summary in df_summary.groupby(['Strategy', 'Run']):
+        metrics = {}
+        if len(summary) == 1:
+            row = summary.iloc[0]
+            path = os.path.join(root_dir, strategy, run, "requests.csv")
+            try:
+                requests = pd.read_csv(
+                    path, usecols=['error', 'latency_ms', 'send_delay_ms', 'ttft_ms'],
+                    dtype={'error': str},
+                )
+                metrics = scheduled_run_metrics(requests, row['n_total'], row['n_success'])
+            except (OSError, ValueError):
+                pass
+        scheduled_runs.append({'Strategy': strategy, 'Run': run, **metrics})
+    print_scheduled_summary(pd.DataFrame(scheduled_runs))
+
+
+def scheduled_run_metrics(requests, n_total, n_success):
+    columns = ['latency_ms', 'send_delay_ms', 'ttft_ms']
+    if len(requests) != n_total or not set(columns + ['error']).issubset(requests):
+        return {}
+    ok = requests.loc[requests['error'].isna(), columns]
+    if ok.empty or len(ok) != n_success:
+        return {}
+
+    values = ok.apply(pd.to_numeric, errors='coerce')
+    values = values.where(np.isfinite(values) & values.ge(0))
+    delay = values['send_delay_ms']
+    latency = values['latency_ms'] + delay
+    ttft = (values['ttft_ms'] + delay)[ok['ttft_ms'].notna()]
+    return {
+        'scheduled_latency_s': latency.mean() / 1000 if latency.notna().all() else np.nan,
+        'dispatch_delay_ms': delay.mean() if delay.notna().all() else np.nan,
+        'scheduled_ttft_ms': ttft.mean() if ttft.notna().all() else np.nan,
+    }
+
+
+def print_scheduled_summary(runs):
+    labels = {
+        'scheduled_latency_s': 'Latency from scheduled arrival (s)',
+        'dispatch_delay_ms': 'Dispatch delay (ms)',
+        'scheduled_ttft_ms': 'TTFT from scheduled arrival (ms)',
+    }
+    rows = [['Strategy', *labels.values()]]
+    for strategy, group in runs.groupby('Strategy'):
+        row = [strategy]
+        for column in labels:
+            values = group.get(column, pd.Series(dtype=float)).dropna()
+            text = f"{values.mean():.4f}" if not values.empty else "N/A"
+            if len(values) > 1:
+                text += f" ± {values.std(ddof=1):.4f}"
+            if 0 < len(values) < len(group):
+                text += f" ({len(values)}/{len(group)} runs)"
+            row.append(text)
+        rows.append(row)
+
+    widths = [max(map(len, column)) for column in zip(*rows)]
+    print("\nScheduled-arrival metrics")
+    for row in (rows[0], ['-' * width for width in widths], *rows[1:]):
+        print(f"{row[0]:<{widths[0]}} | " + " | ".join(
+            f"{value:>{width}}" for value, width in zip(row[1:], widths[1:])
+        ))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Analizza summary logs, batch metrics e GPU metrics")
     parser.add_argument("root_dir", help="Directory containing strategy subfolders")

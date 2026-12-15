@@ -26,6 +26,7 @@ def run_benchmark(window_id, rate, server, output_path, seed, data_path, profile
     cmd = [
         "guidellm", "benchmark",
         "--target", server,
+        "--model", "openai/gpt-oss-20b",
         "--rate-type", profile,
         "--rate", f"{rate:.2f}",
         "--output-path", output_path,
@@ -54,6 +55,7 @@ def main():
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
     parser.add_argument("--profile", default="constant", help="Arrival rate type (constant, poisson, etc.)")
     parser.add_argument("--output-dir", required=True, help="Directory to store benchmark outputs")
+    parser.add_argument("--output-format", choices=("csv", "json"), default="json")
     args = parser.parse_args()
 
     os.makedirs(args.output_dir, exist_ok=True)
@@ -99,7 +101,7 @@ def main():
         rate = row.arrival_rate
         turn_dir = shard_dirs[i]
         shard_name = os.path.basename(turn_dir)
-        output_path = os.path.join(args.output_dir, f"window_{window_id}.csv")
+        output_path = os.path.join(args.output_dir, f"window_{window_id}.{args.output_format}")
 
         print(f"\n--- Starting Window {window_id} ({shard_name}) ---", flush=True)
         

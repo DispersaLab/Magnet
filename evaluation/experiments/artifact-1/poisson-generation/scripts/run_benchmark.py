@@ -14,6 +14,7 @@ def run_benchmark(window_id, rate, type, data, server, output_dir, seed, max_sec
     cmd = [
         "guidellm", "benchmark",
         "--target", server,
+        "--model", "Qwen/Qwen2.5-1.5B",
         "--profile", type,
         "--request-type", backend,
         "--rate", f"{rate:.2f}",
@@ -129,6 +130,7 @@ def warmup(server, output_dir, seed, backend="text_completions", dataset=None):
     cmd = [
         "guidellm", "benchmark",
         "--target", server,
+        "--model", "Qwen/Qwen2.5-1.5B",
         "--profile", "sweep",
         "--request-type", backend,
         "--rate", "2",
