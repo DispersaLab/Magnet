@@ -40,7 +40,7 @@ See [`magnet/README.md`](magnet/README.md) for the complete reference: CLI flags
 
 See [`evaluation/README.md`](evaluation/README.md) for instructions to reproduce the experiments from the paper.
 
-> **Note:** For paper reproduction, use the frozen branch `<paper-release-branch>` and Rust `nightly-2026-07-23`.
+> **Note:** For paper reproduction, use the frozen branch [`paper-release`](https://github.com/DispersaLab/Magnet/tree/paper-release) and Rust `nightly-2026-07-23`.
 
 ## Citation
 
