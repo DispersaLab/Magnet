@@ -50,6 +50,7 @@ Per-instance KV store shared across all pool slots:
 | `store(instance-id, key, value)` | Write / overwrite |
 | `delete(instance-id, key)` | Remove a key |
 | `clear(instance-id)` | Wipe the entire map for an instance |
+| `test-and-set(instance-id, key, value) -> option<list<u8>>` | Atomically insert if absent. Returns `none` on insertion or the existing value. |
 
 ---
 
@@ -137,19 +138,9 @@ fn on_backend_event(instance_id: u32, payload: Vec<u8>) {
 
 ### 3. Build
 
-```bash
-# from the repo root (where src/wit/ lives)
-cargo build -p my-plugin --release
-# output: target/wasm32-wasip2/release/my_plugin.wasm
-```
-
-If the crate lives outside the main workspace (like the bundled plugins under `plugins/`):
-
-```bash
-cd plugins/my-plugin
-cargo build --release
-# output: target/wasm32-wasip2/release/my_plugin.wasm
-```
+For a workspace member, run `cargo build -p my-plugin --release` from `magnet/`.
+For a standalone crate, run `cargo +nightly build --release --target wasm32-wasip2`
+from the crate directory with the WASI target installed and the WIT path set as above.
 
 ---
 
@@ -167,7 +158,7 @@ plugin:
   wasi_env:
     MY_SETTING: "value"
 
-  # Host filesystem directories to preopen inside the WASM sandbox.
+  # Host filesystem directories to preopen read-only inside the WASM sandbox.
   # Required if the plugin reads files (e.g. a tokenizer model).
   # Keys are absolute host paths; values are the paths the plugin sees.
   wasi_dirs:
@@ -176,7 +167,7 @@ plugin:
 
 `wasi_env` and `wasi_dirs` both default to empty and are optional. Plugins that do not access the filesystem do not need `wasi_dirs`.
 
-If `plugin` is omitted entirely, Magnet uses the built-in **no-op** strategy (uniform routing, cost=1 for every backend).
+If `plugin` is omitted, the built-in **no-op** strategy assigns equal scores and unit cost.
 
 ### Resilience
 
@@ -198,10 +189,11 @@ event_transport:
   type: poll
   interval_ms: 500   # default: 1000
 
-# Scheduler opens a ZMQ PULL socket; backends PUSH to it (stub — not yet implemented)
+# Magnet subscribes to each backend's PUB socket. Replay is optional.
 event_transport:
   type: zmq
-  bind_addr: "tcp://*:5556"
+  pub_port: 5557
+  replay_port: 5558
 
 # No transport; on_backend_event is never called (default)
 event_transport:
@@ -238,7 +230,7 @@ When a backend completes a request via `POST /api/complete/{request_id}`, it can
 | `X-Cache: HIT` | All data for this request came from the backend's local cache |
 | `X-Cache: MISS` | At least one item required a remote fetch (e.g. database) |
 
-Magnet reads this header, forwards it to the original client, and increments the corresponding counter in `GET /metrics`. Omitting the header has no effect — the request is simply not counted in cache statistics.
+Magnet uses `X-Cache` to update the request-level counters in `GET /metrics`. The callback body is streamed to the original client. Only callbacks carrying the header contribute to the cache counters.
 
 **Example (Rust/reqwest):**
 

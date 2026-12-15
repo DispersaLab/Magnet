@@ -26,7 +26,7 @@ pip install .
 
 ### Generate Trace
 
-This script uses ServeGen to generate a request trace based on real-world data. From the generated dataset, it produces a 24-hour trace simulating realistic user behavior. The trace is divided into 60-second windows (each representing one hour of real time) with varying arrival rates, modeled as piecewise constant Poisson processes, to mimic fluctuating demand throughout the day. To generate the trace, customize `generate-trace.py` and run:
+The script generates a 24-hour ServeGen trace and summarises the filtered arrivals in `windows_summary.csv`. The default summary window is one hour. `--maximum-rate` sets the peak of the target arrival-rate profile. From this directory, run:
 
 ```bash
 python3 generate-trace.py
@@ -36,11 +36,12 @@ Moreover, possible options are:
 
 ```bash
   --window-size-seconds WINDOW_SIZE_SECONDS
-                        (Integer, default: 60) Size of the time window in seconds.
+                        (Integer, default: 60) Summary window length. The script multiplies
+                        the value by 60, so 60 produces 3,600-second windows.
   --model {m-small,m-mid,m-large}
                         (String, default: "m-mid") Model to use for the client pool.
   --maximum-rate MAXIMUM_RATE
-                        (Float, default: 100.0) Maximum request rate in req/s.
+                        (Float, default: 100.0) Peak target arrival rate in req/s.
   --windows-output WINDOWS_OUTPUT
                         (String, default: "windows_summary.csv") Output file for the generated trace.
 ```

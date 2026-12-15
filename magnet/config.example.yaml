@@ -2,7 +2,7 @@ listen_addr: "0.0.0.0"
 listen_port: 8080
 
 # direct:    proxy forwards each request immediately to the chosen backend.
-# push_pull: requests are queued; backends pull batches via POST /api/pull/{backend_id}
+# push_pull: Magnet pushes batches; backends can pull more via POST /api/pull/{backend_id}
 #            and stream results back via POST /api/complete/{request_id}.
 dispatch_mode: direct
 
@@ -10,7 +10,7 @@ dispatch_mode: direct
 
 # HTTP paths that trigger the scheduling/routing logic.
 # All listed paths are registered and handled identically.
-# Default: ["/request"]. For LLM experiments use the OpenAI-compatible paths:
+# Default: ["/request"]. Example OpenAI-compatible paths with an /api prefix:
 request_paths:
   - "/request"
   # - "/api/v1/completions"
@@ -45,11 +45,11 @@ scaling:
 
 # ── WASM affinity plugin ──────────────────────────────────────────────────────
 
-# Omit this whole section to use the built-in no-op strategy (uniform routing).
+# Omit this section to use the built-in no-op strategy (equal scores and unit cost).
 # WIT definition: src/wit/affinity-strategy.wit
 # Built-in plugins: plugins/round-robin, plugins/least-loaded
 plugin:
-  affinity_plugin: "./plugins/target/wasm32-wasip2/release/round_robin.wasm"
+  affinity_plugin: "./target/wasm32-wasip2/release/round_robin.wasm"
   # Number of concurrent WASM instances (default: 1).
   # Increase if score_instances or on_backend_event are called at high concurrency.
   wasm_pool_size: 4
@@ -72,7 +72,6 @@ backends:
     endpoint: "/process"         # required in direct mode; path forwarded to backend
     # push_endpoint: "/push"     # push-pull mode (default: /push)
     # health_endpoint: "/health" # for GET /health probing (default: /health)
-    #                            # vLLM/Usagi backends: use "/v1/health"
     # zmq_pub_addr: "tcp://worker1:5557"   # ZMQ PUB address for KV-cache events
     # zmq_replay_addr: "tcp://worker1:5558" # ZMQ REQ address for event replay
 
@@ -101,7 +100,7 @@ event_transport:
 # zmq: scheduler subscribes to each backend's ZMQ PUB socket.
 # For each backend, connects SUB to {zmq_pub_addr or host:pub_port}.
 # Optionally replays missed events on startup via the REQ socket.
-# Requires VLLM_KV_EVENTS_USE_INT_BLOCK_HASHES=1 on vLLM.
+# Example: use ZMQ to deliver vLLM events to the LLM affinity plugin.
 # event_transport:
 #   type: zmq
 #   pub_port: 5557               # default ZMQ PUB port (overridable per-backend via zmq_pub_addr)

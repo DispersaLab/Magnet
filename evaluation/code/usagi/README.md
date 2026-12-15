@@ -44,12 +44,12 @@ pip install -e .
 ## Running the Server
 
 ```bash
-usagi --engine <ENGINE> --model <MODEL_ID> [vLLM options...]
+ENGINE=vllm-async usagi --model openai/gpt-oss-20b
 ```
 
 ### Engine Modes
 
-| Engine flag | Description |
+| `ENGINE` value | Description |
 | --- | --- |
 | `vllm-async` | Async vLLM engine with continuous batching |
 | `vllm-sync-batch` | Static batching |
@@ -60,7 +60,7 @@ usagi --engine <ENGINE> --model <MODEL_ID> [vLLM options...]
 | Variable | Description |
 | --- | --- |
 | `ENGINE` | Engine mode |
-| `MODEL_SOURCE` | `huggingface`, `s3`, or `local` |
+| `MODEL_REGISTRY` | Model download source (`hf` or `s3`) |
 | `STORAGE_PATH` | Local model cache path |
 | `MAX_SEQS` | Max sequences per batch |
 | `MAX_TOKENS` | Max input tokens per batch |

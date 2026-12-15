@@ -1,6 +1,6 @@
 # vllm-router
 
-A load balancer and router for vLLM inference servers.
+vLLM Router v0.1.12 is used for the Cache Aware, Round Robin, and Session Aware baselines.
 
 Official repository: [https://github.com/vllm-project/router](https://github.com/vllm-project/router)
 
@@ -38,7 +38,7 @@ Build and install:
 cargo install --path .
 ```
 
-The binary will be available at `~/.cargo/bin/router`. Make sure `~/.cargo/bin` is in your `PATH`:
+The binary will be available at `~/.cargo/bin/vllm-router`. Make sure `~/.cargo/bin` is in your `PATH`:
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -48,10 +48,10 @@ export PATH="$HOME/.cargo/bin:$PATH"
 
 ### Option 2 — Docker
 
-Build the image from the provided Dockerfile:
+From this directory, build the image from the provided Dockerfile:
 
 ```bash
-docker build -t vllm-router ./docker/Dockerfile
+docker build -t vllm-router -f docker/Dockerfile .
 ```
 
 ---

@@ -26,7 +26,7 @@ A router used as a baseline in the routing-strategy comparison (Artifact 2). It 
 
 ### `vllm-router-proxy/`
 
-A lightweight session-stickiness proxy used alongside the vLLM Router baseline. It maps each conversation session to a fixed backend instance so that consistent-hash routing experiments remain comparable to Magnet's multi-turn setup.
+Proxy used by the Session Aware (SA) baseline. It derives `X-Session-ID` from the first user prompt and forwards requests to vLLM Router's `consistent_hash` policy.
 
 ### `gpu-monitor/`
 

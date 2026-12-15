@@ -21,7 +21,7 @@ All paths in `request_paths` are registered with the same scheduling handler. Th
 
 **Default:** `["/request"]`
 
-**LLM experiments (matching the `/api` prefix used by the serving stack):**
+**Example (OpenAI-compatible endpoints with an `/api` prefix):**
 
 ```yaml
 request_paths:
@@ -38,10 +38,10 @@ Multiple paths allow a single magnet instance to accept requests from clients th
 Passthrough paths are proxied to the **first active backend** without invoking the scheduling logic. Useful for:
 
 - `/v1/models` — model listing (any backend can answer)
-- `/v1/tokenize` — tokenization utilities
+- Tokenization endpoints exposed by the backend
 - Any backend-specific endpoint that does not need affinity routing
 
-The passthrough handler forwards the original HTTP method, path, query string, and headers. It does NOT track load cost.
+The passthrough handler forwards `GET`, `POST`, `PUT`, `DELETE`, and `PATCH` with the original path and query string. It bypasses affinity scoring and load accounting.
 
 **Example:**
 
@@ -55,11 +55,11 @@ passthrough_paths:
 
 ## Local scheduler endpoints
 
-These paths are always registered regardless of config:
+The scheduler exposes the following local endpoints:
 
 | Path | Description |
 | --- | --- |
-| `GET /health` | Probes all backends at their `health_endpoint`; returns liveness status |
+| `GET /health` | Probes all backends at their `health_endpoint`. Returns `503` if any active backend is unhealthy. |
 | `GET /metrics` | Aggregated scheduler counters (requests, cache hits, latency, etc.) |
 | `POST /api/pull/{id}` | Pull queued requests (push-pull mode only) |
 | `POST /api/complete/{id}` | Stream a response back to the scheduler (push-pull mode only) |

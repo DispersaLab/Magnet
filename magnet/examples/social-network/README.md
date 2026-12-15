@@ -4,9 +4,7 @@ Cache-affinity demo on the DeathStarBench social-network workload, driven throug
 push-pull mode. The `post-storage-affinity` plugin routes timeline reads to the instance that
 already caches the requested post; `round-robin` is the baseline.
 
-The paper artifact version of this experiment lives in
-[`evaluation/experiments/artifact-4/social-network/`](../../../evaluation/experiments/artifact-4/social-network/README.md),
-which is self-contained and reproduces the published figures.
+For the full benchmark workflow, see the [Social Network evaluation](../../../evaluation/experiments/artifact-4/social-network/README.md).
 
 ## Requirements
 

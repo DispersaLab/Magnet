@@ -1,26 +1,27 @@
 # magnet
 
-**magnet** is an HTTP request scheduler that routes traffic across *N* backends using a pluggable affinity strategy compiled to WebAssembly. It runs in two dispatch modes that map directly onto two deployment models:
+**Magnet** is a serverless scheduling framework built on workload-agnostic primitives. It exposes an HTTP API and combines hybrid push-and-pull scheduling with pluggable WebAssembly affinity functions.
 
-| Mode | Deployment model | How it works |
-|------|------------------|--------------|
-| **`push-pull`** | **Serverless** | magnet holds a per-backend queue; backends (e.g. on-demand serverless instances) **pull** work when ready and stream results back. Workers can scale to zero between pulls; magnet holds no long-lived connection to them. |
-| **`direct`** *(default)* | **Serverful** | magnet synchronously proxies each request to a selected, always-on backend and streams the response to the client. Pairs with **built-in auto-scaling** that activates/deactivates backends from a standby pool based on load. |
+| Dispatch mode | How it works |
+|---------------|--------------|
+| **`push-pull`** | Magnet pushes batches from per-instance queues. Instances can pull more work as capacity becomes available and stream results back through Magnet. |
+| **`direct`** *(default)* | Magnet forwards each request immediately to the selected backend and streams its response to the client. |
 
-The routing decision (which backend to pick and at what cost) is defined by a user-supplied WASM plugin compiled against a stable WIT interface. When no plugin is provided, magnet falls back to uniform routing.
+Affinity functions return per-instance scores and request costs through a WIT interface. With no plugin configured, all instances receive the same score and unit cost. For explicit load balancing, configure the `round-robin` or `least-loaded` plugin.
 
 ## Getting started
 
 ```bash
 cd magnet
 cargo build --release
+cargo build -p round-robin --release
 ./target/release/magnet-bin --config config.example.yaml
 ```
 
 From there:
 
 - **End-to-end workloads** under [`examples/`](examples/):
-  - [`examples/face-detection`](examples/face-detection): minimal single-backend demo
+  - [`examples/face-detection`](examples/face-detection): minimal two-backend demo
   - [`examples/social-network`](examples/social-network): DeathStarBench cache-affinity experiment (serverless push-pull)
 - **Write a routing plugin**: [`docs/affinity-plugin.md`](docs/affinity-plugin.md) (WIT interface + bundled `round-robin` / `least-loaded`)
 - **Configure request routing**: [`docs/request-paths.md`](docs/request-paths.md)
@@ -30,15 +31,15 @@ From there:
 
 ### Direct
 
-Serverful mode (default). magnet forwards each request synchronously to the selected, always-on backend and streams the response back to the client.
+Magnet forwards each request to the selected backend's configured `endpoint` and streams its response back to the client.
 
 ```
-client → POST /api/v1/completions → magnet → POST {backend}/v1/completions → client
+client → POST /request → Magnet → POST {backend.addr}{backend.endpoint} → client
 ```
 
 ### Push-Pull
 
-Serverless mode. Designed for on-demand instances and long-running jobs (e.g. GPU inference) where backends control their own concurrency. Requests are queued inside magnet and delivered in batches.
+Magnet queues work per instance and pushes batches. Backends can pull additional requests as they free capacity.
 
 **Cycle:**
 
@@ -46,15 +47,15 @@ Serverless mode. Designed for on-demand instances and long-running jobs (e.g. GP
    ```
    magnet → POST {backend}/push  { instance_id, requests: [...] }
    ```
-2. Backend processes the batch and **pulls** remaining items:
+2. As capacity becomes available, the backend **pulls** queued requests:
    ```
-   backend → POST /api/pull/{backend_id}  ← returns next batch; 204 when empty
+   backend → POST /api/pull/{backend_id}  ← returns the next batch; 204 on long-poll timeout
    ```
 3. Backend streams results back:
    ```
    backend → POST /api/complete/{request_id}   ← body forwarded to the original client
    ```
-4. Backend signals readiness:
+4. Backend signals readiness for the next pushed batch:
    ```
    backend → POST /api/ready/{backend_id}
    ```
@@ -67,11 +68,11 @@ Serverless mode. Designed for on-demand instances and long-running jobs (e.g. GP
 | `POST` | `/api/pull/{backend_id}` | Pull queued requests; long-polls if empty (push-pull) |
 | `POST` | `/api/complete/{request_id}` | Stream a response for a queued request (push-pull) |
 | `POST` | `/api/ready/{backend_id}` | Signal backend ready for more work (push-pull) |
-| `GET`  | `/health` | Per-backend liveness check + active load |
+| `GET`  | `/health` | Per-backend liveness and routing eligibility |
 | `GET`  | `/metrics` | Scheduler-level counters |
-| any    | configurable (`passthrough_paths`) | Proxied directly to first active backend |
+| `GET`, `POST`, `PUT`, `DELETE`, `PATCH` | configurable (`passthrough_paths`) | Proxied directly to first active backend |
 
-The scheduling endpoint path is configurable (default `/request`). For LLM experiments:
+The scheduling endpoint path is configurable (default `/request`). Example with an `/api` prefix for OpenAI-compatible endpoints:
 
 ```yaml
 request_paths:
@@ -100,7 +101,7 @@ See [`docs/request-paths.md`](docs/request-paths.md) for details.
 }
 ```
 
-Each backend is probed at its `health_endpoint` (default `/health`; use `/v1/health` for vLLM/Usagi). `active` indicates whether the backend is currently in the routing pool (scaling-aware). Always returns HTTP 200.
+Magnet probes each backend at its `health_endpoint` (default `/health`, also exposed by Usagi). `active` indicates routing eligibility. The endpoint returns HTTP 200 when all active backends are healthy and HTTP 503 otherwise.
 
 ### `/metrics` response
 
@@ -119,7 +120,7 @@ Each backend is probed at its `health_endpoint` (default `/health`; use `/v1/hea
 
 ## Auto-scaling
 
-Auto-scaling works in both dispatch modes. magnet automatically activates/deactivates backends from a standby pool based on `active_cost`:
+Scaling works in both dispatch modes. Magnet changes which pre-allocated backends are eligible for routing based on `active_cost`. Backends removed from the routing pool can finish their assigned work.
 
 ```yaml
 scaling:
@@ -149,9 +150,9 @@ To write your own plugin, see the [`docs/affinity-plugin.md`](docs/affinity-plug
 
 ## ZMQ Event Transport
 
-When `event_transport.type = zmq`, magnet connects a ZMQ SUB socket to each backend and receives raw MsgPack KVEventBatch messages. The raw bytes are forwarded to the WASM plugin's `on_backend_event` without modification — all parsing happens inside the plugin.
+When `event_transport.type = zmq`, Magnet subscribes to each backend and forwards event payloads as raw bytes to `on_backend_event`. The LLM affinity function decodes vLLM's MessagePack events.
 
-On startup, if `replay_port` is configured, magnet first replays historical events (via a ZMQ REQ socket) before starting the live subscription. This ensures the plugin's cache state is up to date after a scheduler restart.
+When a replay endpoint is configured, Magnet attempts to replay available events before starting the live subscription. It also attempts replay when it detects a gap in live sequence numbers.
 
 Both the startup replay and the live SUB connection use the same `connect_timeout_ms` and `max_retries` settings. `max_retries` (default: 0) means retry forever with capped exponential backoff; the replay always completes (or exhausts its retries) before the SUB connects, so retrying the replay can never race with a live event for the same backend.
 

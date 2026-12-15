@@ -1,6 +1,6 @@
 # ChatAlpaca Dataset
 
-Multi-turn conversation dataset used across experiments related to KV-Cache routing.
+Multi-turn conversation dataset used in the KV-cache routing experiments. For the mixed-turn replay with ServeGen arrivals, see the [ChatAlpaca comparison](../../experiments/artifact-3/comparison-chatalpaca/README.md#workflow---trace-generation).
 
 ## Download
 

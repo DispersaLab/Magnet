@@ -63,7 +63,7 @@ Set these via `plugin.wasi_env` in the magnet config YAML:
 | `TOKENIZER_PATH` | **yes** | — | Absolute path to `tokenizer.json` (WASI filesystem) |
 | `TOKENIZER_CONFIG_PATH` | no | — | Absolute path to `tokenizer_config.json` (chat template) |
 
-Example config snippet:
+Expose the host tokenizer directory read-only inside the WASM guest with `wasi_dirs`:
 
 ```yaml
 plugin:
@@ -73,8 +73,10 @@ plugin:
     PYTHON_HASH_SEED: "42"
     KV_BLOCK_SIZE: "16"
     LOAD_PENALTY: "0.01"
-    TOKENIZER_PATH: "/path/to/tokenizer.json"
-    TOKENIZER_CONFIG_PATH: "/path/to/tokenizer_config.json"
+    TOKENIZER_PATH: "/tokenizer/tokenizer.json"
+    TOKENIZER_CONFIG_PATH: "/tokenizer/tokenizer_config.json"
+  wasi_dirs:
+    "/path/to/model": "/tokenizer"
 ```
 
 ## vLLM requirements
@@ -88,12 +90,12 @@ VLLM_KV_EVENTS_USE_INT_BLOCK_HASHES=1 \
     --kv-events-config '{"enable_kv_cache_events": true, "replay_endpoint": "tcp://*:5558"}'
 ```
 
-magnet transport config:
+Magnet subscribes to vLLM's live event publisher on `5557` and requests replay on the configured `5558` endpoint.
 
 ```yaml
 event_transport:
   type: zmq
-  pub_port: 5558
+  pub_port: 5557
   replay_port: 5558
 ```
 

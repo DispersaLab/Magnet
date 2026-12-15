@@ -6,7 +6,7 @@ This directory contains the tooling to generate a processed request trace datase
 
 The pipeline takes a raw JSONL trace file (`toolagent_trace.jsonl`) containing Tool&Agent request records (with hash-based token representations, input/output lengths, and timestamps), reconstructs synthetic prompts using a tokenizer, applies a chat template, and outputs a CSV file ready for use in benchmarks.
 
-The source trace is from the [DualMap evaluation dataset](https://github.com/ASISys/DualMap/blob/main/evaluation/dataset/toolagent_trace.jsonl) and is already provided in this directory.
+The source trace is from the [DualMap evaluation dataset](https://github.com/ASISys/DualMap/blob/main/evaluation/dataset/toolagent_trace.jsonl) and is already provided in this directory. The generator reconstructs prompts from 512-token source blocks and filters out requests with an output budget of one token or less. The [Tool&Agent comparison](../../experiments/artifact-3/comparison-mooncake/README.md) replays the resulting workload at 50 req/s.
 
 ## Prerequisites
 

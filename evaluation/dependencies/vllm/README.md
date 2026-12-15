@@ -1,6 +1,6 @@
 # vLLM
 
-vLLM v0.12.0 is used as the inference engine across all experiments in this paper.
+vLLM v0.12.0 is used as the inference engine in the paper's LLM experiments.
 
 ## Installation
 

@@ -70,10 +70,10 @@ RUST_LOG=debug kv-cache-router ...
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `POST` | `/v1/chat/completions` | OpenAI chat completion (routed) |
-| `POST` | `/v1/completions` | OpenAI text completion (routed) |
-| `GET` | `/v1/models` | List models (forwarded to worker 1) |
-| `GET` | `/health` | Health check (forwarded to worker 1) |
+| `POST` | `/api/v1/chat/completions` | OpenAI chat completion (routed) |
+| `POST` | `/api/v1/completions` | OpenAI text completion (routed) |
+| `GET` | `/api/v1/models` | List models from a randomly selected worker |
+| `GET` | `/api/health` | Checks all workers. Returns `503` if any worker is unhealthy. |
 | `POST` | `/api/{n}/v1/chat/completions` | Direct proxy to worker `n` (1-indexed) |
 | `POST` | `/api/{n}/v1/completions` | Direct proxy to worker `n` |
 
